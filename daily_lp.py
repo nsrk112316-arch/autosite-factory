@@ -72,27 +72,50 @@ def render(p, angle, date):
     )
 
 def try_llm(date):
-    """B: OpenAI互換API。キーがなければNone。GeminiもOpenAI互換エンドポイントで利用可能"""
-    key = os.environ.get("LLM_API_KEY", "")
+    """Geminiは公式generateContent、OpenAI等はchat/completionsを使用。改行混入も自動除去"""
+    key = os.environ.get("LLM_API_KEY", "").strip()
     if not key:
         return None
-    base = os.environ.get("LLM_API_BASE", "https://api.openai.com/v1")
-    model = os.environ.get("LLM_API_MODEL", "gpt-4o-mini")
+    base = os.environ.get("LLM_API_BASE", "https://api.openai.com/v1").strip()
+    model = os.environ.get("LLM_API_MODEL", "gpt-4o-mini").strip()
     prompt = """ガジェット×車のアフィリエイト記事を1本企画してください。著作権のある口コミ転載は禁止。JSONのみで返答。
 {"product":"商品名","keyword":"検索キーワード","category":"分類","price":"価格目安","target":"想定読者","reason":"企画理由","specs":{"項目":"値"},"pros":["利点4つ"],"cons":["注意点3つ"],"usecases":["使用シーン3つ"],"faq_note":"選び方の注意"}
 季節は""" + date + "。重複しにくい具体的な商品ジャンルで。"
-    try:
-        payload = json.dumps({"model": model, "messages": [{"role":"user","content":prompt}], "temperature":0.8, "response_format":{"type":"json_object"}}).encode()
-        req = urllib.request.Request(base.rstrip("/") + "/chat/completions", data=payload, headers={"Content-Type":"application/json","Authorization":"Bearer "+key})
-        with urllib.request.urlopen(req, timeout=60) as res:
-            text = json.loads(res.read().decode())["choices"][0]["message"]["content"]
-        p = json.loads(text)
-        p["slug"] = "llm-" + date
-        print("LLM generated:", p.get("product"))
-        return p
-    except Exception as e:
-        print("LLM failed, fallback:", e)
-        return None
+    is_gemini = "generativelanguage.googleapis.com" in base or model.startswith("gemini")
+    models = [model]
+    if is_gemini:
+        # 古いモデル指定でも新しいFlashを自動で試す
+        models += [m for m in ["gemini-2.5-flash", "gemini-flash-latest"] if m != model]
+    last_error = ""
+    for current_model in models:
+        try:
+            if is_gemini:
+                url = "https://generativelanguage.googleapis.com/v1beta/models/" + current_model + ":generateContent"
+                payload = json.dumps({"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.8,"responseMimeType":"application/json"}}).encode()
+                req = urllib.request.Request(url, data=payload, headers={"Content-Type":"application/json","x-goog-api-key":key})
+            else:
+                url = base.rstrip("/") + "/chat/completions"
+                payload = json.dumps({"model":current_model,"messages":[{"role":"user","content":prompt}],"temperature":0.8}).encode()
+                req = urllib.request.Request(url, data=payload, headers={"Content-Type":"application/json","Authorization":"Bearer "+key})
+            with urllib.request.urlopen(req, timeout=60) as res:
+                data = json.loads(res.read().decode())
+            if is_gemini:
+                text = data["candidates"][0]["content"]["parts"][0]["text"]
+            else:
+                text = data["choices"][0]["message"]["content"]
+            text = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+            p = json.loads(text)
+            p["slug"] = "llm-" + date
+            print("LLM generated with", current_model, ":", p.get("product"))
+            return p
+        except urllib.error.HTTPError as e:
+            last_error = f"HTTP {e.code}: " + e.read().decode(errors="replace")[:500]
+            print("LLM attempt failed:", current_model, last_error)
+        except Exception as e:
+            last_error = str(e)
+            print("LLM attempt failed:", current_model, last_error)
+    print("LLM failed, fallback:", last_error)
+    return None
 
 def main():
     today = datetime.date.today().isoformat()
