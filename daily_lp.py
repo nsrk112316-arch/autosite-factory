@@ -7,6 +7,7 @@ B: LLM_API_KEY があればOpenAI互換APIで本物のAI生成（なければA�
 import datetime
 import json
 import os
+import re
 import urllib.parse
 import urllib.request
 from string import Template
@@ -167,7 +168,8 @@ def main():
     filename = f"{today}_{p['slug']}-{ANGLES.index(angle) if angle in ANGLES else 'ai'}.html"
     with open(filename, "w", encoding="utf-8") as f: f.write(html)
     with open("index.html", "w", encoding="utf-8") as f: f.write(html)
-    files = sorted(x for x in os.listdir(".") if x.endswith(".html") and x not in ("index.html","list.html","404.html"))
+    # Google Search Consoleの所有権確認ファイルは記事一覧・sitemapに含めない
+    files = sorted(x for x in os.listdir(".") if x.endswith(".html") and x not in ("index.html","list.html","404.html") and not re.fullmatch(r"google[0-9a-f]+\.html", x))
     links = "\n".join(f'<li><a href="./{x}">{x}</a></li>' for x in files)
     with open("list.html", "w", encoding="utf-8") as f:
         f.write(f"<!DOCTYPE html><html lang='ja'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>LP一覧</title><style>body{{font-family:sans-serif;max-width:760px;margin:40px auto;padding:20px}}a{{color:#06b6d4}}li{{margin:8px 0}}</style></head><body><h1>🏭 AutoSite Factory - LP一覧</h1><p>毎日09:00 JSTに自動追加。LLM_API_KEY設定時はAI新規企画。</p><p><a href='./index.html'>最新LP</a></p><ul>{links}</ul></body></html>")
