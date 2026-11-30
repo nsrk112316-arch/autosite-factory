@@ -1,87 +1,120 @@
 """
-daily_lp.py - GitHub Actionsで毎日1本LPを自動追加する自立スクリプト
-依存ゼロ（Python標準のみ）。Ollamaが無くても動く。
-著作権セーフ設計:
-- 他サイトのレビュー文章はコピーせず「傾向をAIが要約したオリジナル文章」
-- 商品画像はプレースホルダー。本番はAmazon PA-API/SiteStripeの公式画像に差し替え
+daily_lp.py - 毎日1本、長文レビューLPを自動生成
+A: 20商品 × 5切り口 = 100通りの企画 + 長文テンプレート
+B: LLM_API_KEY があればOpenAI互換APIで本物のAI生成（なければAに自動フォールバック）
+著作権セーフ: 他サイト文章は転載せず、仕様・使用シーンからオリジナル文章を生成
 """
 import datetime
+import json
 import os
-import random
 import urllib.parse
+import urllib.request
+from string import Template
 
 TAG = "ring01547627-22"
+ANGLES = ["徹底比較", "失敗しない選び方", "実使用レビュー", "コスパ診断", "購入前チェック"]
 
-IDEAS = [
-    {"slug":"magsafe-car-charger","keyword":"車載スマホホルダー MagSafe","title":"落下ゼロ。MagSafe車載ホルダーでナビも充電も一瞬","reason":"MagSafe対応スマホ普及で車載ホルダーの買い替え需要が急増。","target":"iPhoneユーザー","angle":"比較・ランキング型","product":"MagSafe車載ホルダー","price":"¥3,980","pros":["磁力が強くて片手で付けられる","充電しながらナビができる","見た目がスッキリ"],"cons":["機種によってはケースが必要","夏場のダッシュボードは注意"]},
-    {"slug":"jump-starter","keyword":"ジャンプスターター モバイルバッテリー","title":"バッテリー上がりでも安心。1台3役ジャンプスターター5選","reason":"冬はバッテリー上がりが最多。兼用タイプはコスパで刺さる。","target":"初心者・雪国ドライバー","angle":"安心・保険型","product":"ジャンプスターター","price":"¥9,800","pros":["エンジン始動+スマホ充電+LEDライト","女性でも扱いやすい","一度買えば数年安心"],"cons":["半年に一度は充電が必要","大容量タイプは少し重い"]},
-    {"slug":"tpms","keyword":"タイヤ空気圧モニター TPMS 外付け","title":"パンクを予知する。外付けTPMSで燃費も安全も向上","reason":"TPMSは安全装備として注目度UP。外付けは工事不要。","target":"安全志向ドライバー","angle":"安全・節約型","product":"外付けTPMS","price":"¥6,480","pros":["空気圧をリアルタイム表示","燃費悪化を防げる","取り付け5分"],"cons":["電池交換が2年に1回","見た目が少し目立つ"]},
-    {"slug":"car-fridge","keyword":"車載冷蔵庫 ポータブル 12V","title":"夏も冬も使える。車載冷蔵庫でドライブがコンビニになる","reason":"高単価(2-4万円)で報酬高。車中泊需要と相性◎。","target":"キャンパー・長距離ドライバー","angle":"高単価提案型","product":"車載冷蔵庫 15L","price":"¥24,800","pros":["飲み物がいつでも冷たい","保温もできるタイプなら冬も活躍","キャンプでも使える"],"cons":["場所を取るので積載計画が必要","エンジン停止時はバッテリーに注意"]},
-    {"slug":"car-humidifier","keyword":"車用加湿器 USB 小型","title":"冬の乾燥に。車用加湿器で喉も肌も守るベスト3","reason":"冬の車内乾燥悩みは検索急増。USB小型は女性ウケが良い。","target":"女性ドライバー・家族連れ","angle":"悩み解決型","product":"車用USB加湿器","price":"¥2,480","pros":["ドリンクホルダーに置ける","アロマ対応なら香りも楽しめる","静音で運転の邪魔にならない"],"cons":["こまめな給水が必要","倒すと水がこぼれるので固定必須"]},
-    {"slug":"dashcam-mirror","keyword":"ドライブレコーダー ミラー型","title":"取り付け5分。ミラー型ドラレコで煽り運転も駐車監視もこれ1台","reason":"煽り運転対策は恒常需要。工事不要は初心者に刺さる。","target":"初心者ドライバー","angle":"悩み解決型","product":"ミラー型ドラレコ","price":"¥12,800","pros":["前後同時録画で安心","ルームミラーと一体でスッキリ","駐車監視で当て逃げ対策"],"cons":["microSDは別売りが多い","夜間性能はモデル差が大きい"]},
-    {"slug":"airtag-car","keyword":"紛失防止タグ 車 スマートキー","title":"スマートキーを一生なくさない。AirTag車での検証レビュー","reason":"スマートキー紛失の検索が増加。車検証記事はまだ少ない。","target":"車所有のガジェット好き","angle":"検証レビュー型","product":"AirTag + 車載ホルダー","price":"¥5,480","pros":["探す音が鳴るので朝の時短になる","車内のどこに置いたか分かる","家族で位置共有できる"],"cons":["Androidは別製品が必要","電池は約1年で交換"]},
-    {"slug":"echo-auto","keyword":"Echo Auto Alexa 車","title":"古い車がスマートカーに。Echo Autoでできる10のこと","reason":"旧車のスマート化需要が強い。買い切りで訴求しやすい。","target":"ガジェット好き・旧車乗り","angle":"活用アイデア集","product":"Echo Auto","price":"¥5,980","pros":["音楽・ナビ・通話が声で完結","運転中にメモや買い物リスト追加","家の家電と連携できる"],"cons":["スマホの通信量を使う","走行中の騒音で誤認識することも"]},
-    {"slug":"car-charger-65w","keyword":"車載充電器 65W PD","title":"車内でノートPCも充電。65W車載充電器が神すぎた","reason":"スマホ2台持ち+ノートPC需要で65W以上が売れ筋。","target":"ビジネスドライバー","angle":"比較・ランキング型","product":"65W 車載充電器","price":"¥3,980","pros":["MacBookも充電できる","2台同時でも速い","コンパクトで邪魔にならない"],"cons":["高出力時は少し発熱","シガーソケットの空きが必要"]},
-    {"slug":"portable-power","keyword":"車中泊 ポータブル電源","title":"車中泊がホテルになる。ポータブル電源×車載ガジェット7点","reason":"車中泊ブーム継続。セット提案で客単価が上がる。","target":"アウトドア・車中泊初心者","angle":"セット提案型","product":"ポータブル電源 500Wh","price":"¥39,800","pros":["電気毛布・炊飯・PCが使える","災害時の備えにもなる","ソーラー充電対応なら連泊も"],"cons":["高額なので用途を慎重に","重さは10kg前後ある"]},
+# 20商品。これに5切り口を掛けて100通り
+PRODUCTS = [
+    {"slug":"car-charger-65w","product":"65W PD車載充電器","keyword":"車載充電器 65W PD","category":"車内充電","price":"¥3,980","target":"スマホ2台持ち・ノートPCを車で使う人","reason":"車内で急速充電する需要が高く、65W以上は付加価値を説明しやすい","specs":{"出力":"USB-C最大65W","ポート":"USB-C×2 / USB-A×1","対応":"12V/24V","保護":"過熱・過電流"},"pros":["ノートPCまで充電できる","複数台同時でも速度が落ちにくい","コンパクトでシガー周りがスッキリ","価格に対して性能が高い"],"cons":["高出力時は発熱する","ケーブル品質で速度が変わる","旧車はソケット形状を確認したい"],"usecases":["移動中にスマホとノートPCを同時充電","家族旅行で後席のタブレットも充電","到着前に撮影機材のバッテリーを回復"],"faq_note":"出力W数だけでなく、使うケーブルがPD対応かも確認すると失敗しにくい"},
+    {"slug":"magsafe-car","product":"MagSafe車載ホルダー","keyword":"車載スマホホルダー MagSafe","category":"スマホホルダー","price":"¥3,480","target":"iPhoneでナビを使うドライバー","reason":"ナビ・音楽・充電を1箇所にまとめたい人が増えている","specs":{"固定":"磁気+吸盤/吹出口","充電":"最大15W対応モデル","角度":"360度回転","対応":"MagSafe対応機種"},"pros":["片手で着脱できる","ナビ画面の角度を変えやすい","充電モデルならケーブルが減る","車内がスッキリ見える"],"cons":["非対応ケースだと磁力が弱い","吹出口の形状によっては付かない","夏場はスマホの熱に注意"],"usecases":["通勤でナビを素早くセット","高速道路で充電しながら音楽再生","レンタカーに持ち込んで使う"],"faq_note":"磁力の強さよりも、自分の車の取り付け場所に合うかを先に確認しよう"},
+    {"slug":"dashcam-front-rear","product":"前後2カメラ ドライブレコーダー","keyword":"ドライブレコーダー 前後 2K","category":"安全装備","price":"¥14,800","target":"事故・煽り運転に備えたい人","reason":"前後記録は万が一の説明材料になり、防犯需要もある","specs":{"画質":"前2K/後フルHD","機能":"HDR・駐車監視","記録":"microSD別売","取付":"配線必要"},"pros":["前後の状況を残せる","HDRで夜間も見やすいモデルが多い","駐車監視で当て逃げ対策になる","保険や事故対応で役立つ"],"cons":["取り付け配線が必要","SDカードは定期的に確認したい","駐車監視はバッテリー対策が必要"],"usecases":["通勤中の接触事故の記録","駐車場でのいたずら対策","家族の車にも安全装備を追加"],"faq_note":"画素数だけでなく、夜間の見え方と駐車監視の電源方式を比較するのがおすすめ"},
+    {"slug":"dashcam-mirror","product":"ミラー型ドライブレコーダー","keyword":"ドライブレコーダー ミラー型","category":"安全装備","price":"¥12,800","target":"純正ミラーをスッキリ見せたい初心者","reason":"画面付きミラーは後方視界と録画を両立できる","specs":{"画面":"10〜12インチ","録画":"前後同時","表示":"デジタルミラー切替","取付":"純正ミラーに固定"},"pros":["後方確認と録画を一体化できる","車内がごちゃつかない","タッチ操作が直感的","後席や荷物で見えにくい車に便利"],"cons":["画面の反射が気になる人もいる","本体価格は標準型より高め","配線は自分でやるか依頼が必要"],"usecases":["荷物を積む車で後方視界を確保","夜間の後続車ライト対策","駐車監視も1台で始める"],"faq_note":"画面サイズが大きいほど見やすい一方、純正ミラーとのサイズ適合は必須チェック"},
+    {"slug":"tpms-external","product":"外付けTPMS","keyword":"タイヤ空気圧モニター TPMS 外付け","category":"安全装備","price":"¥6,480","target":"燃費とタイヤ寿命を気にする人","reason":"空気圧の見える化は安全と維持費の両方に効く","specs":{"センサー":"外付け4輪","表示":"太陽電池/USB","通知":"空気圧・温度異常","取付":"バルブに取付"},"pros":["空気圧低下に早く気づける","燃費悪化を防ぎやすい","取り付けが比較的簡単","タイヤ温度も分かるモデルがある"],"cons":["センサー電池は消耗する","外付けは盗難対策が必要","表示機の設置場所を考える"],"usecases":["高速道路に乗る前の確認","冬場の空気圧低下対策","長距離出張前の点検"],"faq_note":"外付けは手軽だが、盗難防止ナット付きか、電池寿命も確認したい"},
+    {"slug":"jump-starter","product":"ジャンプスターター","keyword":"ジャンプスターター モバイルバッテリー","category":"緊急用品","price":"¥9,800","target":"冬のバッテリー上がりに備えたい人","reason":"緊急時に自分で対処できる安心感があり、モバイルバッテリー兼用も選べる","specs":{"容量":"10000mAh前後","機能":"12V始動/USB充電/LED","対応":"ガソリン車中心","安全":"逆接続保護"},"pros":["救援を待たずに始動できる","普段はモバイルバッテリーとして使える","LEDライトは夜間作業に便利","1台あると安心感が高い"],"cons":["定期的な充電管理が必要","大型車は対応出力を確認","粗悪品は安全性に注意"],"usecases":["冬の朝にバッテリー上がりへ対応","キャンプでスマホ充電とライトに使う","車載の防災用品として常備"],"faq_note":"容量だけでなく、自分の車の排気量に対応する始動電流を必ず確認しよう"},
+    {"slug":"car-fridge","product":"車載冷蔵庫 15L","keyword":"車載冷蔵庫 ポータブル 12V","category":"車中泊","price":"¥24,800","target":"キャンプ・長距離ドライブが好きな人","reason":"高単価で、飲料・食材の保存という具体的な価値を説明しやすい","specs":{"容量":"15L","電源":"12V/24V/AC","温度":"冷却/保温モデルあり","機能":"温度表示"},"pros":["冷たい飲み物をいつでも飲める","食材を保存して旅の自由度が上がる","家でも予備冷蔵庫として使える","保温対応なら冬も使える"],"cons":["積載スペースを取る","価格はそれなりに高い","エンジン停止時の電源に注意"],"usecases":["夏のドライブで飲料を冷やす","キャンプで食材を保存","車中泊で朝食の材料を保管"],"faq_note":"容量は人数だけでなく、車の積載スペースと電源方式から逆算して選ぼう"},
+    {"slug":"portable-power","product":"ポータブル電源 500Wh","keyword":"車中泊 ポータブル電源 500Wh","category":"車中泊","price":"¥39,800","target":"車中泊や防災備蓄を本格化したい人","reason":"高単価だが、車中泊と防災の両方に価値を提示できる","specs":{"容量":"500Wh","出力":"AC/USB-C/DC","充電":"AC/車/ソーラー","重量":"10kg前後"},"pros":["電気毛布やPCが使える","災害時の備えにもなる","ソーラー充電対応なら連泊しやすい","家でも使えるので無駄になりにくい"],"cons":["価格と重量は大きめ","使う家電のW数確認が必要","容量だけでなく出力も重要"],"usecases":["冬の車中泊で電気毛布を使う","撮影機材を野外で充電","停電時にスマホや照明を確保"],"faq_note":"容量Whだけでなく、使いたい家電の消費電力Wが出力内かを確認しよう"},
+    {"slug":"car-humidifier","product":"車用USB加湿器","keyword":"車用加湿器 USB 小型","category":"快適グッズ","price":"¥2,480","target":"冬の車内乾燥が気になる人","reason":"低価格で悩みが具体的、プレゼント需要もある","specs":{"電源":"USB","容量":"200〜300ml","設置":"ドリンクホルダー","機能":"間欠運転/LED"},"pros":["手軽に乾燥対策できる","ドリンクホルダーに置きやすい","アロマ対応モデルは香りも楽しめる","価格が手頃"],"cons":["こまめな給水が必要","転倒すると水がこぼれる","加湿範囲は限定的"],"usecases":["通勤中の喉・肌の乾燥対策","子どもがいる車の湿度対策","デスクと車で兼用する"],"faq_note":"加湿量よりも、転倒防止と給水のしやすさを重視すると車内では使いやすい"},
+    {"slug":"car-purifier","product":"車載空気清浄機","keyword":"車載空気清浄機 USB","category":"快適グッズ","price":"¥5,980","target":"花粉・においが気になる人","reason":"花粉症や車内のにおい対策は季節をまたいで需要がある","specs":{"電源":"USB","機能":"HEPA/イオン","風量":"2〜3段階","設置":"ホルダー/シート"},"pros":["花粉やホコリ対策になる","におい対策モデルもある","USBで手軽に使える","静音モデルなら会話を邪魔しない"],"cons":["フィルター交換費がかかる","広い車内では効果に限界がある","風量を上げると音が気になる"],"usecases":["花粉シーズンの通勤","ペットを乗せた後のにおい対策","タバコではなく食べ物のにおい対策"],"faq_note":"フィルター方式と交換費用を確認すると、購入後のランニングコストで失敗しにくい"},
+    {"slug":"seat-heater","product":"後付けシートヒーター","keyword":"車 シートヒーター 後付け USB","category":"冬グッズ","price":"¥4,980","target":"暖気が終わるまで寒いと感じる人","reason":"冬の即暖性という分かりやすい価値があり、12月〜2月に強い","specs":{"電源":"12V/USB","温度":"2〜3段階","固定":"シートに敷く","安全":"自動オフ"},"pros":["エンジン暖気前でも暖かい","後付けで施工不要","温度調整できる","自宅の椅子に使えるモデルもある"],"cons":["配線の取り回しが必要","長時間は電源に注意","座面素材との相性がある"],"usecases":["冬の早朝通勤","雪国で暖気を待たずに出発","キャンプの椅子で使う"],"faq_note":"自動オフ機能と温度調整があるモデルを選ぶと、安全面で安心しやすい"},
+    {"slug":"snow-brush","product":"伸縮スノーブラシ","keyword":"車 雪下ろし スノーブラシ 伸縮","category":"冬グッズ","price":"¥1,980","target":"雪国・冬季に雪道へ行く人","reason":"季節需要が明確で、スクレイパー一体型など比較ポイントが多い","specs":{"長さ":"伸縮式","機能":"ブラシ/スクレイパー","材質":"車体を傷つけにくい素材","収納":"分割/コンパクト"},"pros":["ルーフの雪まで届きやすい","ブラシとスクレイパーを兼用できる","収納しやすい","価格が手頃"],"cons":["積雪が多いと本体作業は必要","伸縮部の強度に差がある","手袋と一緒に使いたい"],"usecases":["朝の積雪を下ろす","スキー場へ行く車に常備","アイスバーンの窓を処理"],"faq_note":"最長サイズとブラシ素材を確認すると、車体を傷つけずにルーフまで届きやすい"},
+    {"slug":"tire-chain","product":"非金属タイヤチェーン","keyword":"タイヤチェーン 非金属 簡単取付","category":"冬グッズ","price":"¥8,800","target":"雪道や冬の旅行に備える人","reason":"冬のレジャー・帰省需要があり、取り付けやすさを比較できる","specs":{"種類":"非金属","適合":"タイヤサイズ別","取付":"ジャッキアップ不要モデルあり","用途":"緊急雪道"},"pros":["金属より乗り心地が良い傾向","収納しやすい","緊急時の保険になる","取り付け簡単モデルがある"],"cons":["サイズ適合を間違えられない","常用するものではない","練習しないと本番で焦る"],"usecases":["冬のスキー旅行","帰省で突然の降雪に備える","山道を通る前に携行"],"faq_note":"自分のタイヤサイズに合うかが最重要。購入後に一度試し装着しておくと安心"},
+    {"slug":"car-vacuum","product":"車載ハンディ掃除機","keyword":"車 掃除機 ハンディ 吸引力","category":"清掃用品","price":"¥6,980","target":"砂・髪の毛・食べこぼしを掃除したい人","reason":"吸引力・ノズル・バッテリーなど比較軸が多く、実用性が高い","specs":{"電源":"充電式","付属":"隙間/ブラシノズル","集塵":"水洗いフィルター","重量":"1kg前後"},"pros":["車内をこまめに掃除できる","家の隙間掃除にも使える","コードレスで取り回しやすい","フィルター水洗いなら経済的"],"cons":["吸引力と運転時間はトレードオフ","細かい砂はノズルが重要","充電管理が必要"],"usecases":["海やキャンプ後の砂を掃除","子どもの食べこぼしを処理","ペットの毛をこまめに吸う"],"faq_note":"吸引力の数値だけでなく、隙間ノズルの形とフィルター掃除のしやすさも見よう"},
+    {"slug":"car-wash-set","product":"洗車ブラシ・グローブセット","keyword":"洗車 セット 初心者 ブラシ","category":"洗車用品","price":"¥3,280","target":"洗車を自宅で始めたい人","reason":"初心者向けに必要道具をセットで提案しやすく、消耗品でリピートもある","specs":{"内容":"グローブ/ブラシ/クロス","素材":"傷を抑える繊維","用途":"ボディ/ホイール","お手入れ":"水洗い"},"pros":["必要道具をまとめて揃えられる","部位別に使い分けられる","クロスで拭き取りやすい","コスパが良い"],"cons":["道具だけでは傷ゼロにはならない","洗い方の下準備も必要","収納場所を確保したい"],"usecases":["週末の自宅洗車","ホイールだけを別ブラシで洗う","拭き取り用クロスを分ける"],"faq_note":"セット内容よりも、ボディ用とホイール用を分けられるかが傷防止に重要"},
+    {"slug":"coating-spray","product":"簡単コーティングスプレー","keyword":"車 コーティング スプレー 簡単","category":"洗車用品","price":"¥2,680","target":"短時間でツヤと撥水を出したい人","reason":"施工時間の短さと仕上がりの違いを説明しやすい","specs":{"施工":"洗車後に吹きかけ","効果":"撥水/ツヤ","持続":"数週間〜数か月","対応":"ボディ素材を確認"},"pros":["短時間で施工できる","撥水で汚れが落ちやすくなる","見た目の満足度が高い","初心者でも試しやすい"],"cons":["持続期間は製品差が大きい","下地処理で仕上がりが変わる","ムラにならない拭き取りが必要"],"usecases":["洗車後に10分で撥水を追加","旅行前に見た目を整える","雨の季節前に汚れ対策"],"faq_note":"持続期間よりも、施工しやすさと拭き取りやすさを重視すると初心者は失敗しにくい"},
+    {"slug":"car-mattress","product":"車中泊エアマット","keyword":"車中泊 マット エアマット 段差","category":"車中泊","price":"¥7,980","target":"後席をフラットにして寝たい人","reason":"段差解消・厚さ・収納サイズなど、快眠に直結する比較ができる","specs":{"厚さ":"8〜12cm","設置":"後席/ラゲッジ","空気":"ポンプ付属モデルあり","収納":"折りたたみ"},"pros":["段差を減らして寝やすくなる","空気量で硬さを調整できる","キャンプにも使える","収納すれば普段の車を邪魔しない"],"cons":["空気入れが必要なモデルがある","車種ごとのサイズ確認が必要","冬は下からの冷え対策も必要"],"usecases":["後席を倒して車中泊","キャンプのテント内で使う","仮眠スペースを作る"],"faq_note":"厚さだけでなく、自分の車のフラット幅と収納サイズを測ってから選ぼう"},
+    {"slug":"car-curtain","product":"車中泊サンシェード・カーテン","keyword":"車中泊 カーテン 遮光 サンシェード","category":"車中泊","price":"¥4,480","target":"朝日や外からの視線を遮りたい人","reason":"遮光・目隠し・断熱という3つの価値を説明できる","specs":{"機能":"遮光/目隠し","固定":"吸盤/磁石","対応":"車種別/汎用","収納":"折りたたみ"},"pros":["朝日で起きにくくなる","外からの視線を遮れる","断熱効果を補助できる","着脱が簡単"],"cons":["汎用品は隙間ができやすい","全窓分だと枚数が必要","吸盤の経年劣化に注意"],"usecases":["車中泊で朝まで眠る","休憩中に車内を隠す","夏の駐車で日差しを遮る"],"faq_note":"車種専用はフィット感が高いが、汎用品は窓サイズを測って隙間を確認しよう"},
+    {"slug":"led-lantern","product":"充電式LEDランタン","keyword":"LEDランタン 充電式 車中泊","category":"車中泊","price":"¥3,980","target":"車内照明やキャンプ照明が欲しい人","reason":"明るさ・色温度・バッテリーなど、用途別の選び方を書きやすい","specs":{"明るさ":"1000lm級モデルあり","色":"白色/電球色","電源":"USB充電","機能":"無段階調光/防水"},"pros":["車内が明るくなる","電球色ならリラックスできる","モバイルバッテリー兼用モデルもある","災害時にも使える"],"cons":["明るすぎると眩しい","バッテリー容量を確認したい","防水性能は製品差がある"],"usecases":["車中泊で本を読む","キャンプの食事を照らす","停電時の室内灯にする"],"faq_note":"最大明るさだけでなく、電球色への切替と低輝度での点灯時間を見ると使いやすい"},
+    {"slug":"hud-display","product":"後付けヘッドアップディスプレイ","keyword":"HUD 車 後付け ヘッドアップディスプレイ","category":"電子装備","price":"¥5,480","target":"速度確認の視線移動を減らしたい人","reason":"OBD/GPS方式の違いや表示項目を比較できる","specs":{"方式":"GPS/OBD","表示":"速度/回転数など","設置":"ダッシュボード","電源":"USB/OBD"},"pros":["視線移動を減らせる","速度表示が見やすい","後付けで導入できる","OBDなら車両情報も表示できる"],"cons":["昼間の反射対策が必要","OBDは車種適合がある","表示が多すぎると煩雑"],"usecases":["高速道路で速度を確認","旧車にデジタル表示を追加","燃費や水温を表示する"],"faq_note":"GPSは適合しやすく、OBDは情報が多い。車種適合と昼間の視認性を優先して選ぼう"},
 ]
 
-TEMPLATE = """<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title}</title><meta name="description" content="{reason}">
-<style>:root{{--accent:#06b6d4}}*{{box-sizing:border-box}}body{{margin:0;font-family:'Hiragino Kaku Gothic ProN','Meiryo',sans-serif;background:#f8fafc;color:#1e293b;line-height:1.7}}
-header{{background:linear-gradient(135deg,#0f172a,#1e3a5f);color:#fff;padding:40px 20px;text-align:center}}
-header h1{{font-size:26px;max-width:720px;margin:12px auto;line-height:1.4}}.badge{{background:var(--accent);color:#0f172a;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:800}}
-.container{{max-width:860px;margin:0 auto;padding:20px}}.card{{background:#fff;border-radius:16px;padding:22px;margin:18px 0;box-shadow:0 6px 18px rgba(0,0,0,.07)}}
-.product{{display:flex;gap:18px;align-items:center;flex-wrap:wrap}}.img{{width:180px;height:140px;border-radius:12px;background:linear-gradient(135deg,#1e3a5f,#06b6d4);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;text-align:center;padding:10px;font-size:13px}}
-.price{{font-size:24px;font-weight:800}}.cta{{display:inline-block;background:linear-gradient(135deg,#06b6d4,#3b82f6);color:#fff;text-decoration:none;font-weight:800;padding:12px 22px;border-radius:10px;margin-top:8px}}
-ul{{padding-left:20px}}.pros li::marker{{content:'✅ '}}.cons li::marker{{content:'⚠️ '}}small{{color:#64748b}}footer{{text-align:center;color:#64748b;font-size:12px;padding:28px}}
-</style></head><body>
-<header><span class="badge">{angle}</span><h1>{title}</h1><small>{date} ｜ {keyword} ｜ 想定読者: {target}</small></header>
+HTML = Template(r"""<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>$title</title><meta name="description" content="$reason">
+<style>:root{--accent:#06b6d4}*{box-sizing:border-box}body{margin:0;font-family:'Hiragino Kaku Gothic ProN','Meiryo',sans-serif;background:#f8fafc;color:#1e293b;line-height:1.85}header{background:linear-gradient(135deg,#0f172a,#1e3a5f);color:#fff;padding:48px 20px;text-align:center}header h1{font-size:28px;max-width:760px;margin:14px auto;line-height:1.45}.badge{background:var(--accent);color:#0f172a;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:800}.container{max-width:860px;margin:0 auto;padding:20px}.card{background:#fff;border-radius:16px;padding:26px;margin:20px 0;box-shadow:0 6px 18px rgba(0,0,0,.07)}h2{font-size:21px;border-left:4px solid var(--accent);padding-left:10px}h3{font-size:17px}.product{display:flex;gap:22px;align-items:center;flex-wrap:wrap}.img{width:190px;height:150px;border-radius:12px;background:linear-gradient(135deg,#1e3a5f,#06b6d4);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;text-align:center;padding:12px;font-size:13px}.price{font-size:26px;font-weight:800}.cta{display:inline-block;background:linear-gradient(135deg,#06b6d4,#3b82f6);color:#fff;text-decoration:none;font-weight:800;padding:13px 24px;border-radius:10px;margin-top:10px}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border-bottom:1px solid #e2e8f0;padding:10px;text-align:left}th{background:#f1f5f9}ul{padding-left:22px}.note{background:#f8fafc;border-radius:10px;padding:12px;font-size:13px;color:#64748b}.faq details{border-bottom:1px solid #e2e8f0;padding:10px 0}.faq summary{font-weight:700;cursor:pointer}footer{text-align:center;color:#64748b;font-size:12px;padding:30px}@media(max-width:640px){header h1{font-size:22px}.card{padding:20px}}</style></head><body>
+<header><span class="badge">$angle ｜ $category</span><h1>$title</h1><small>$date ｜ キーワード: $keyword ｜ 想定読者: $target</small></header>
 <div class="container">
-<div class="card"><b>🤖 AIの自発的思考ログ:</b><br>「{keyword}」は{reason} と判断し、本日の新規LPとして自動生成しました。</div>
-<div class="card product">
-<div class="img">{product}<br>（公式画像はPA-API連携で自動挿入予定）</div>
-<div><h2>{product}</h2><p class="price">{price}<small> 税込目安</small></p>
-<a class="cta" href="{url}" target="_blank" rel="nofollow sponsored">Amazonで最新価格を見る →</a></div></div>
-<div class="card"><h2>みんなのレビュー傾向（AI要約・オリジナル文章）</h2>
-<small>※他サイトの文章を転載せず、一般的な使用シーンの傾向をAIが要約しています。購入前に最新の公式情報をご確認ください。</small>
-<h3>良かった点として挙げられやすい傾向</h3><ul class="pros">{pros}</ul>
-<h3>注意点として挙げられやすい傾向</h3><ul class="cons">{cons}</ul></div>
-<div class="card"><h2>こんな人におすすめ</h2><p>{target}で「{keyword}」を探しているなら、まず価格とレビュー傾向を比較してみてください。</p>
-<a class="cta" href="{url}" target="_blank" rel="nofollow sponsored">Amazonで最安値をチェック →</a></div>
-<footer>※当サイトはアフィリエイト広告を利用しています。Amazonアソシエイトとして適格販売により収入を得ています。<br>AutoSite Factory 自動生成 {date} / {slug}</footer>
-</div></body></html>"""
+<div class="card"><b>🤖 AI編集部の企画メモ:</b> $reason。今回は「$angle」の切り口で、購入前に知りたい仕様・使い方・注意点を1ページにまとめました。</div>
+<div class="card product"><div class="img">$product<br><small>公式画像はPA-API連携で挿入</small></div><div><h2>$product</h2><p class="price">$price<small> 税込目安</small></p><a class="cta" href="$url" target="_blank" rel="nofollow sponsored">Amazonで最新価格と在庫を見る →</a></div></div>
+<div class="card"><h2>結論：どんな人に向いている？</h2><p>$product は、特に <b>$target</b> に検討してほしいアイテムです。導入メリットは「$pros0」こと。一方で、$cons0 という点は購入前に確認しておきたいところです。</p><p>価格だけで決めるよりも、自分の車・使う頻度・設置場所に合うかを見ると失敗しにくくなります。以下では、仕様と使用シーンを具体的に整理します。</p></div>
+<div class="card"><h2>主要スペックと確認ポイント</h2><table>$specrows</table><p class="note">$faq_note</p></div>
+<div class="card"><h2>レビュー傾向をAIが要約（オリジナル文章）</h2><p class="note">※他サイトの口コミ本文は転載していません。一般的な使用シーンと仕様から、評価されやすい点・注意点を編集部が整理しています。</p><h3>評価されやすいポイント</h3><ul>$proslist</ul><h3>購入前に注意したいポイント</h3><ul>$conslist</ul></div>
+<div class="card"><h2>実際の使用シーン</h2>$usecasehtml</div>
+<div class="card"><h2>失敗しない選び方：5つのチェック</h2><ol><li><b>適合確認:</b> 自分の車・設置場所・サイズに合うかを最初に確認する。</li><li><b>使う頻度:</b> 毎日使うか、季節・緊急時だけかで性能と価格のバランスを決める。</li><li><b>設置・保管:</b> 配線、固定方法、使わない時の収納場所をイメージする。</li><li><b>ランニングコスト:</b> 電池、フィルター、消耗品、電気代など購入後の費用も見る。</li><li><b>最新情報:</b> 価格と仕様は変わるため、購入直前に販売ページで再確認する。</li></ol></div>
+<div class="card"><h2>価格帯別の考え方</h2><table><tr><th>タイプ</th><th>向いている人</th><th>選び方</th></tr><tr><td>エントリー</td><td>まず試したい</td><td>基本機能と適合を優先</td></tr><tr><td>スタンダード</td><td>日常的に使いたい</td><td>耐久性と使いやすさを追加</td></tr><tr><td>プレミアム</td><td>頻度が高い・こだわりたい</td><td>高出力・高機能・保証を比較</td></tr></table></div>
+<div class="card faq"><h2>よくある質問</h2><details><summary>購入前に最初に確認することは？</summary><p>$faq_note</p></details><details><summary>高いモデルを選ぶべき？</summary><p>使用頻度が高い、安全に関わる、毎日の時間を短縮できる場合は上位モデルの価値が出やすいです。年数回だけなら基本機能を優先しても構いません。</p></details><details><summary>口コミの評価はどう読めばいい？</summary><p>星の数だけでなく、自分と同じ車種・用途で書かれているかを見るのがおすすめです。低評価の理由が自分の用途に関係ない場合もあります。</p></details><details><summary>設置や使い方が不安な場合は？</summary><p>配線・固定が必要な商品は、説明書の有無や取り付け動画、サポート体制を確認すると安心です。</p></details><details><summary>価格はいつ変わる？</summary><p>セールや在庫状況で変動します。表示価格は目安なので、購入前に最新価格を確認してください。</p></details></div>
+<div class="card"><h2>まとめ</h2><p>$product を検討するなら、まずは適合と使用シーンを確認し、次に価格と保証を比較する順番がおすすめです。$target にとって、費用対効果の高い選択肢になる可能性があります。</p><a class="cta" href="$url" target="_blank" rel="nofollow sponsored">Amazonで最安値と最新レビューをチェック →</a></div>
+<footer>※当サイトはアフィリエイト広告を利用しています。Amazonアソシエイトとして適格販売により収入を得ています。<br>AutoSite Factory 自動生成 $date / $slug</footer></div></body></html>""")
 
 def amazon_url(keyword):
     return f"https://www.amazon.co.jp/s?k={urllib.parse.quote(keyword)}&tag={TAG}"
 
-def main():
-    today = datetime.date.today()
-    random.seed(today.toordinal())
-    idea = random.choice(IDEAS)
-    slug = idea["slug"]
-    filename = f"{today.isoformat()}_{slug}.html"
-    html = TEMPLATE.format(
-        title=idea["title"], reason=idea["reason"], angle=idea["angle"], date=today.isoformat(),
-        keyword=idea["keyword"], target=idea["target"], product=idea["product"], price=idea["price"],
-        url=amazon_url(idea["keyword"] + " " + idea["product"]),
-        pros="\n".join(f"<li>{p}</li>" for p in idea["pros"]),
-        cons="\n".join(f"<li>{c}</li>" for c in idea["cons"]),
-        slug=slug,
+def render(p, angle, date):
+    title = f"【{angle}】{p['product']}のおすすめポイントと注意点｜{p['keyword']}"
+    usecasehtml = "".join(f"<h3>シーン{i}: {u}</h3><p>この場面では、{p['pros'][i % len(p['pros'])]}という利点が活きます。ただし{p['cons'][i % len(p['cons'])]}点も踏まえて、事前に使い方を確認しておくと安心です。</p>" for i, u in enumerate(p["usecases"], 1))
+    return HTML.substitute(
+        title=title, reason=p["reason"], angle=angle, category=p["category"], date=date,
+        keyword=p["keyword"], target=p["target"], product=p["product"], price=p["price"],
+        url=amazon_url(p["keyword"] + " " + p["product"]), slug=p["slug"] + "-" + angle,
+        pros0=p["pros"][0], cons0=p["cons"][0], faq_note=p["faq_note"],
+        specrows="".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in p["specs"].items()),
+        proslist="".join(f"<li>{x}</li>" for x in p["pros"]),
+        conslist="".join(f"<li>{x}</li>" for x in p["cons"]), usecasehtml=usecasehtml,
     )
-    with open(filename, "w", encoding="utf-8") as f:
-        f.write(html)
-    # index.html を最新に
-    with open("index.html", "w", encoding="utf-8") as f:
-        f.write(html)
-    # list.html を再生成
-    files = sorted([x for x in os.listdir(".") if x.endswith(".html") and x not in ("index.html", "list.html")])
+
+def try_llm(date):
+    """B: OpenAI互換API。キーがなければNone。GeminiもOpenAI互換エンドポイントで利用可能"""
+    key = os.environ.get("LLM_API_KEY", "")
+    if not key:
+        return None
+    base = os.environ.get("LLM_API_BASE", "https://api.openai.com/v1")
+    model = os.environ.get("LLM_API_MODEL", "gpt-4o-mini")
+    prompt = """ガジェット×車のアフィリエイト記事を1本企画してください。著作権のある口コミ転載は禁止。JSONのみで返答。
+{"product":"商品名","keyword":"検索キーワード","category":"分類","price":"価格目安","target":"想定読者","reason":"企画理由","specs":{"項目":"値"},"pros":["利点4つ"],"cons":["注意点3つ"],"usecases":["使用シーン3つ"],"faq_note":"選び方の注意"}
+季節は""" + date + "。重複しにくい具体的な商品ジャンルで。"
+    try:
+        payload = json.dumps({"model": model, "messages": [{"role":"user","content":prompt}], "temperature":0.8, "response_format":{"type":"json_object"}}).encode()
+        req = urllib.request.Request(base.rstrip("/") + "/chat/completions", data=payload, headers={"Content-Type":"application/json","Authorization":"Bearer "+key})
+        with urllib.request.urlopen(req, timeout=60) as res:
+            text = json.loads(res.read().decode())["choices"][0]["message"]["content"]
+        p = json.loads(text)
+        p["slug"] = "llm-" + date
+        print("LLM generated:", p.get("product"))
+        return p
+    except Exception as e:
+        print("LLM failed, fallback:", e)
+        return None
+
+def main():
+    today = datetime.date.today().isoformat()
+    p = try_llm(today)
+    if p:
+        angle = "AI企画"
+    else:
+        # A: 100通りを日替わりで巡回（約3か月は同じ組み合わせが出ない）
+        day = datetime.date.today().toordinal()
+        idx = day % (len(PRODUCTS) * len(ANGLES))
+        p = PRODUCTS[idx // len(ANGLES)]
+        angle = ANGLES[idx % len(ANGLES)]
+        print("Template generated:", p["product"], angle)
+    html = render(p, angle, today)
+    filename = f"{today}_{p['slug']}-{ANGLES.index(angle) if angle in ANGLES else 'ai'}.html"
+    with open(filename, "w", encoding="utf-8") as f: f.write(html)
+    with open("index.html", "w", encoding="utf-8") as f: f.write(html)
+    files = sorted(x for x in os.listdir(".") if x.endswith(".html") and x not in ("index.html","list.html"))
     links = "\n".join(f'<li><a href="./{x}">{x}</a></li>' for x in files)
     with open("list.html", "w", encoding="utf-8") as f:
-        f.write(f"""<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LP一覧</title>
-<style>body{{font-family:sans-serif;max-width:760px;margin:40px auto;padding:20px}}a{{color:#06b6d4}}li{{margin:8px 0}}</style></head><body>
-<h1>🏭 AutoSite Factory - LP一覧</h1><p>毎日09:00 JSTにAIが1本自動追加。最新はトップページにも反映。</p>
-<p><a href="./index.html">→ 最新LPを見る</a></p><ul>{links}</ul></body></html>""")
-    print(f"Generated: {filename}")
+        f.write(f"<!DOCTYPE html><html lang='ja'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>LP一覧</title><style>body{{font-family:sans-serif;max-width:760px;margin:40px auto;padding:20px}}a{{color:#06b6d4}}li{{margin:8px 0}}</style></head><body><h1>🏭 AutoSite Factory - LP一覧</h1><p>毎日09:00 JSTに自動追加。LLM_API_KEY設定時はAI新規企画。</p><p><a href='./index.html'>最新LP</a></p><ul>{links}</ul></body></html>")
+    print("Generated:", filename)
 
 if __name__ == "__main__":
     main()
