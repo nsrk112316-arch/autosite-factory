@@ -2,6 +2,7 @@
 daily_lp.py - 毎日1本、長文レビューLPを自動生成
 A: 20商品 × 5切り口 = 100通りの企画 + 長文テンプレート
 B: LLM_API_KEY があればOpenAI互換APIで本物のAI生成（なければAに自動フォールバック）
+手動実行: CUSTOM_REQUEST を指定すると、そのテーマで今すぐ1本生成
 著作権セーフ: 他サイト文章は転載せず、仕様・使用シーンからオリジナル文章を生成
 """
 import datetime
@@ -78,8 +79,8 @@ def render(p, angle, date):
         analytics=head_snippets(),
     )
 
-def try_llm(date):
-    """Geminiは公式generateContent、OpenAI等はchat/completionsを使用。改行混入も自動除去"""
+def try_llm(date, custom_request=""):
+    """Geminiは公式generateContent、OpenAI等はchat/completionsを使用。手動テーマにも対応。"""
     key = os.environ.get("LLM_API_KEY", "").strip()
     if not key:
         return None
@@ -88,6 +89,11 @@ def try_llm(date):
     prompt = """ガジェット×車のアフィリエイト記事を1本企画してください。著作権のある口コミ転載は禁止。JSONのみで返答。
 {"product":"商品名","keyword":"検索キーワード","category":"分類","price":"価格目安","target":"想定読者","reason":"企画理由","specs":{"項目":"値"},"pros":["利点4つ"],"cons":["注意点3つ"],"usecases":["使用シーン3つ"],"faq_note":"選び方の注意"}
 季節は""" + date + "。重複しにくい具体的な商品ジャンルで。"
+    if custom_request:
+        prompt += (
+            "\n\n今回は以下のユーザー要望を最優先し、指定された商品ジャンル・用途・季節に沿った記事を企画してください。"
+            "要望と無関係な商品には替えないでください。\nユーザー要望: " + custom_request[:2000]
+        )
     is_gemini = "generativelanguage.googleapis.com" in base or model.startswith("gemini")
     models = [model]
     if is_gemini:
@@ -112,7 +118,8 @@ def try_llm(date):
                 text = data["choices"][0]["message"]["content"]
             text = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
             p = json.loads(text)
-            p["slug"] = "llm-" + date
+            # 手動で同日に複数生成しても既存記事を上書きしない
+            p["slug"] = "llm-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
             print("LLM generated with", current_model, ":", p.get("product"))
             return p
         except urllib.error.HTTPError as e:
@@ -154,9 +161,12 @@ def productionize_site(files):
 
 def main():
     today = datetime.date.today().isoformat()
-    p = try_llm(today)
+    custom_request = os.environ.get("CUSTOM_REQUEST", "").strip()[:2000]
+    p = try_llm(today, custom_request)
+    if custom_request and not p:
+        raise RuntimeError("要望記事を生成できませんでした。LLM_API_KEYとGenerate one LPのログを確認してください。無関係なテンプレート記事は公開していません。")
     if p:
-        angle = "AI企画"
+        angle = "リクエスト企画" if custom_request else "AI企画"
     else:
         # A: 100通りを日替わりで巡回（約3か月は同じ組み合わせが出ない）
         day = datetime.date.today().toordinal()
