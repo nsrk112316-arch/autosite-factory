@@ -17,6 +17,10 @@ jobs:
         with:
           python-version: '3.11'
       - name: Generate one LP
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_BASE: ${{ secrets.LLM_API_BASE }}
+          LLM_API_MODEL: ${{ secrets.LLM_API_MODEL }}
         run: python3 daily_lp.py
       - name: Commit & push
         run: |
