@@ -9,6 +9,14 @@ on:
         description: '書いてほしい内容（例：冬の車中泊向け防寒ガジェット。空欄なら通常生成）'
         required: false
         type: string
+      ui_request:
+        description: '手動ページだけのUI要望（例：ダーク、オレンジのボタン、目次。空欄なら通常デザイン）'
+        required: false
+        type: string
+      length_request:
+        description: '文章量の目安（例：5000字、詳しめ。空欄なら通常）'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -30,6 +38,8 @@ jobs:
           GA4_ID: ${{ vars.GA4_ID }}
           CLARITY_ID: ${{ vars.CLARITY_ID }}
           CUSTOM_REQUEST: ${{ inputs.request }}
+          CUSTOM_UI_REQUEST: ${{ inputs.ui_request }}
+          CUSTOM_LENGTH_REQUEST: ${{ inputs.length_request }}
         run: |
           git pull --rebase origin main
           python3 daily_lp.py
