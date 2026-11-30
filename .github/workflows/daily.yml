@@ -1,0 +1,27 @@
+name: Daily Auto LP
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Generate one LP
+        run: python3 daily_lp.py
+      - name: Commit & push
+        run: |
+          git config user.name "autosite-factory[bot]"
+          git config user.email "bot@autosite.factory"
+          git add *.html
+          git diff --staged --quiet || git commit -m "chore: daily LP $(date +%F)"
+          git push
