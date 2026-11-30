@@ -12,6 +12,9 @@ import urllib.request
 from string import Template
 
 TAG = "ring01547627-22"
+SITE_URL = (os.environ.get("SITE_URL") or "https://autosite-factory.vercel.app").strip().rstrip("/")
+GA4_ID = os.environ.get("GA4_ID", "").strip()
+CLARITY_ID = os.environ.get("CLARITY_ID", "").strip()
 ANGLES = ["徹底比較", "失敗しない選び方", "実使用レビュー", "コスパ診断", "購入前チェック"]
 
 # 20商品。これに5切り口を掛けて100通り
@@ -40,6 +43,8 @@ PRODUCTS = [
 
 HTML = Template(r"""<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>$title</title><meta name="description" content="$reason">
+<meta property="og:title" content="$title"><meta property="og:description" content="$reason"><meta property="og:type" content="article"><meta name="robots" content="index,follow">
+$analytics
 <style>:root{--accent:#06b6d4}*{box-sizing:border-box}body{margin:0;font-family:'Hiragino Kaku Gothic ProN','Meiryo',sans-serif;background:#f8fafc;color:#1e293b;line-height:1.85}header{background:linear-gradient(135deg,#0f172a,#1e3a5f);color:#fff;padding:48px 20px;text-align:center}header h1{font-size:28px;max-width:760px;margin:14px auto;line-height:1.45}.badge{background:var(--accent);color:#0f172a;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:800}.container{max-width:860px;margin:0 auto;padding:20px}.card{background:#fff;border-radius:16px;padding:26px;margin:20px 0;box-shadow:0 6px 18px rgba(0,0,0,.07)}h2{font-size:21px;border-left:4px solid var(--accent);padding-left:10px}h3{font-size:17px}.product{display:flex;gap:22px;align-items:center;flex-wrap:wrap}.img{width:190px;height:150px;border-radius:12px;background:linear-gradient(135deg,#1e3a5f,#06b6d4);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;text-align:center;padding:12px;font-size:13px}.price{font-size:26px;font-weight:800}.cta{display:inline-block;background:linear-gradient(135deg,#06b6d4,#3b82f6);color:#fff;text-decoration:none;font-weight:800;padding:13px 24px;border-radius:10px;margin-top:10px}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border-bottom:1px solid #e2e8f0;padding:10px;text-align:left}th{background:#f1f5f9}ul{padding-left:22px}.note{background:#f8fafc;border-radius:10px;padding:12px;font-size:13px;color:#64748b}.faq details{border-bottom:1px solid #e2e8f0;padding:10px 0}.faq summary{font-weight:700;cursor:pointer}footer{text-align:center;color:#64748b;font-size:12px;padding:30px}@media(max-width:640px){header h1{font-size:22px}.card{padding:20px}}</style></head><body>
 <header><span class="badge">$angle ｜ $category</span><h1>$title</h1><small>$date ｜ キーワード: $keyword ｜ 想定読者: $target</small></header>
 <div class="container">
@@ -69,6 +74,7 @@ def render(p, angle, date):
         specrows="".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in p["specs"].items()),
         proslist="".join(f"<li>{x}</li>" for x in p["pros"]),
         conslist="".join(f"<li>{x}</li>" for x in p["cons"]), usecasehtml=usecasehtml,
+        analytics=head_snippets(),
     )
 
 def try_llm(date):
@@ -117,6 +123,34 @@ def try_llm(date):
     print("LLM failed, fallback:", last_error)
     return None
 
+def head_snippets():
+    # Vercel Web Analyticsは常時、GA4/ClarityはID設定時だけ有効
+    out = '<script>window.va=window.va||function(){(window.vaq=window.vaq||[]).push(arguments)}</script><script defer src="/_vercel/insights/script.js"></script>'
+    if GA4_ID:
+        out += f'<script async src="https://www.googletagmanager.com/gtag/js?id={GA4_ID}"></script><script>window.dataLayer=window.dataLayer||[];function gtag(){{dataLayer.push(arguments)}}gtag("js",new Date());gtag("config","{GA4_ID}");</script>'
+    if CLARITY_ID:
+        out += f'<script>(function(c,l,a,r,i,t,y){{c[a]=c[a]||function(){{(c[a].q=c[a].q||[]).push(arguments)}};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y)}})(window,document,"clarity","script","{CLARITY_ID}");</script>'
+    return out
+
+def productionize_site(files):
+    """既存HTMLにも計測を追加し、SEO用sitemap/robots/404を生成"""
+    snippets = head_snippets()
+    for name in files + ["index.html", "list.html"]:
+        if not os.path.exists(name):
+            continue
+        with open(name, encoding="utf-8") as f: h = f.read()
+        if "_vercel/insights/script.js" not in h and "</head>" in h:
+            h = h.replace("</head>", snippets + "\n</head>", 1)
+            with open(name, "w", encoding="utf-8") as f: f.write(h)
+    urls = [SITE_URL + "/", SITE_URL + "/list.html"] + [SITE_URL + "/" + urllib.parse.quote(x) for x in files]
+    items = "\n".join(f"<url><loc>{u}</loc><lastmod>{datetime.date.today().isoformat()}</lastmod></url>" for u in urls)
+    with open("sitemap.xml", "w", encoding="utf-8") as f:
+        f.write('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + items + "</urlset>")
+    with open("robots.txt", "w", encoding="utf-8") as f:
+        f.write("User-agent: *\nAllow: /\nSitemap: " + SITE_URL + "/sitemap.xml\n")
+    with open("404.html", "w", encoding="utf-8") as f:
+        f.write("<!DOCTYPE html><html lang='ja'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>ページが見つかりません</title></head><body style='font-family:sans-serif;text-align:center;padding:60px'><h1>404</h1><p>ページが見つかりませんでした。</p><a href='/'>最新記事へ</a> | <a href='/list.html'>記事一覧へ</a></body></html>")
+
 def main():
     today = datetime.date.today().isoformat()
     p = try_llm(today)
@@ -133,10 +167,11 @@ def main():
     filename = f"{today}_{p['slug']}-{ANGLES.index(angle) if angle in ANGLES else 'ai'}.html"
     with open(filename, "w", encoding="utf-8") as f: f.write(html)
     with open("index.html", "w", encoding="utf-8") as f: f.write(html)
-    files = sorted(x for x in os.listdir(".") if x.endswith(".html") and x not in ("index.html","list.html"))
+    files = sorted(x for x in os.listdir(".") if x.endswith(".html") and x not in ("index.html","list.html","404.html"))
     links = "\n".join(f'<li><a href="./{x}">{x}</a></li>' for x in files)
     with open("list.html", "w", encoding="utf-8") as f:
         f.write(f"<!DOCTYPE html><html lang='ja'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>LP一覧</title><style>body{{font-family:sans-serif;max-width:760px;margin:40px auto;padding:20px}}a{{color:#06b6d4}}li{{margin:8px 0}}</style></head><body><h1>🏭 AutoSite Factory - LP一覧</h1><p>毎日09:00 JSTに自動追加。LLM_API_KEY設定時はAI新規企画。</p><p><a href='./index.html'>最新LP</a></p><ul>{links}</ul></body></html>")
+    productionize_site(files)
     print("Generated:", filename)
 
 if __name__ == "__main__":
