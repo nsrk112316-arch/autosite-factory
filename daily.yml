@@ -1,0 +1,42 @@
+name: Daily Auto LP
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+    inputs:
+      request:
+        description: '書いてほしい内容（例：冬の車中泊向け防寒ガジェット。空欄なら通常生成）'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Generate one LP
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_BASE: ${{ secrets.LLM_API_BASE }}
+          LLM_API_MODEL: ${{ secrets.LLM_API_MODEL }}
+          SITE_URL: ${{ vars.SITE_URL }}
+          GA4_ID: ${{ vars.GA4_ID }}
+          CLARITY_ID: ${{ vars.CLARITY_ID }}
+          CUSTOM_REQUEST: ${{ inputs.request }}
+        run: |
+          git pull --rebase origin main
+          python3 daily_lp.py
+      - name: Commit & push
+        run: |
+          git config user.name "autosite-factory[bot]"
+          git config user.email "bot@autosite.factory"
+          git add *.html sitemap.xml robots.txt
+          git diff --staged --quiet || git commit -m "chore: daily LP $(date +%F)"
+          git push || { git pull --rebase origin main && git push; }
