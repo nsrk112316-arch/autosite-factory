@@ -9,6 +9,7 @@ import datetime
 import json
 import os
 import re
+import time
 import urllib.parse
 import urllib.request
 from string import Template
@@ -101,34 +102,44 @@ def try_llm(date, custom_request=""):
         models = [model] if model.startswith("gemini") else []
         models += [m for m in ["gemini-3.8-flash", "gemini-flash-latest"] if m not in models]
     last_error = ""
+    max_attempts = 3
     for current_model in models:
-        try:
-            if is_gemini:
-                url = "https://generativelanguage.googleapis.com/v1beta/models/" + current_model + ":generateContent"
-                payload = json.dumps({"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.8,"responseMimeType":"application/json"}}).encode()
-                req = urllib.request.Request(url, data=payload, headers={"Content-Type":"application/json","x-goog-api-key":key})
+        for attempt in range(1, max_attempts + 1):
+            retryable = False
+            try:
+                if is_gemini:
+                    url = "https://generativelanguage.googleapis.com/v1beta/models/" + current_model + ":generateContent"
+                    payload = json.dumps({"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.8,"responseMimeType":"application/json"}}).encode()
+                    req = urllib.request.Request(url, data=payload, headers={"Content-Type":"application/json","x-goog-api-key":key})
+                else:
+                    url = base.rstrip("/") + "/chat/completions"
+                    payload = json.dumps({"model":current_model,"messages":[{"role":"user","content":prompt}],"temperature":0.8}).encode()
+                    req = urllib.request.Request(url, data=payload, headers={"Content-Type":"application/json","Authorization":"Bearer "+key})
+                with urllib.request.urlopen(req, timeout=120) as res:
+                    data = json.loads(res.read().decode())
+                if is_gemini:
+                    text = data["candidates"][0]["content"]["parts"][0]["text"]
+                else:
+                    text = data["choices"][0]["message"]["content"]
+                text = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+                p = json.loads(text)
+                # 手動で同日に複数生成しても既存記事を上書きしない
+                p["slug"] = "llm-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+                print("LLM generated with", current_model, ":", p.get("product"))
+                return p
+            except urllib.error.HTTPError as e:
+                last_error = f"HTTP {e.code}: " + e.read().decode(errors="replace")[:500]
+                retryable = e.code in (429, 500, 502, 503, 504)
+            except Exception as e:
+                last_error = str(e)
+                retryable = isinstance(e, (TimeoutError, ConnectionError, urllib.error.URLError))
+            print("LLM attempt failed:", current_model, f"({attempt}/{max_attempts})", last_error)
+            if retryable and attempt < max_attempts:
+                wait = 15 * attempt
+                print(f"Temporary API error. Retrying in {wait} seconds...")
+                time.sleep(wait)
             else:
-                url = base.rstrip("/") + "/chat/completions"
-                payload = json.dumps({"model":current_model,"messages":[{"role":"user","content":prompt}],"temperature":0.8}).encode()
-                req = urllib.request.Request(url, data=payload, headers={"Content-Type":"application/json","Authorization":"Bearer "+key})
-            with urllib.request.urlopen(req, timeout=120) as res:
-                data = json.loads(res.read().decode())
-            if is_gemini:
-                text = data["candidates"][0]["content"]["parts"][0]["text"]
-            else:
-                text = data["choices"][0]["message"]["content"]
-            text = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
-            p = json.loads(text)
-            # 手動で同日に複数生成しても既存記事を上書きしない
-            p["slug"] = "llm-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-            print("LLM generated with", current_model, ":", p.get("product"))
-            return p
-        except urllib.error.HTTPError as e:
-            last_error = f"HTTP {e.code}: " + e.read().decode(errors="replace")[:500]
-            print("LLM attempt failed:", current_model, last_error)
-        except Exception as e:
-            last_error = str(e)
-            print("LLM attempt failed:", current_model, last_error)
+                break
     print("LLM failed, fallback:", last_error)
     return None
 
