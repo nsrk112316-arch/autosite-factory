@@ -6,6 +6,7 @@ B: LLM_API_KEY があればOpenAI互換APIで本物のAI生成（なければA�
 著作権セーフ: 他サイト文章は転載せず、仕様・使用シーンからオリジナル文章を生成
 """
 import datetime
+import html as html_lib
 import json
 import os
 import re
@@ -48,28 +49,95 @@ HTML = Template(r"""<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><
 <title>$title</title><meta name="description" content="$reason">
 <meta property="og:title" content="$title"><meta property="og:description" content="$reason"><meta property="og:type" content="article"><meta name="robots" content="index,follow">
 $analytics
-<style>:root{--accent:#06b6d4}*{box-sizing:border-box}body{margin:0;font-family:'Hiragino Kaku Gothic ProN','Meiryo',sans-serif;background:#f8fafc;color:#1e293b;line-height:1.85}header{background:linear-gradient(135deg,#0f172a,#1e3a5f);color:#fff;padding:48px 20px;text-align:center}header h1{font-size:28px;max-width:760px;margin:14px auto;line-height:1.45}.badge{background:var(--accent);color:#0f172a;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:800}.container{max-width:860px;margin:0 auto;padding:20px}.card{background:#fff;border-radius:16px;padding:26px;margin:20px 0;box-shadow:0 6px 18px rgba(0,0,0,.07)}h2{font-size:21px;border-left:4px solid var(--accent);padding-left:10px}h3{font-size:17px}.product{display:flex;gap:22px;align-items:center;flex-wrap:wrap}.img{width:190px;height:150px;border-radius:12px;background:linear-gradient(135deg,#1e3a5f,#06b6d4);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;text-align:center;padding:12px;font-size:13px}.price{font-size:26px;font-weight:800}.cta{display:inline-block;background:linear-gradient(135deg,#06b6d4,#3b82f6);color:#fff;text-decoration:none;font-weight:800;padding:13px 24px;border-radius:10px;margin-top:10px}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border-bottom:1px solid #e2e8f0;padding:10px;text-align:left}th{background:#f1f5f9}ul{padding-left:22px}.note{background:#f8fafc;border-radius:10px;padding:12px;font-size:13px;color:#64748b}.faq details{border-bottom:1px solid #e2e8f0;padding:10px 0}.faq summary{font-weight:700;cursor:pointer}footer{text-align:center;color:#64748b;font-size:12px;padding:30px}@media(max-width:640px){header h1{font-size:22px}.card{padding:20px}}</style></head><body>
+<style>:root{--accent:#06b6d4}*{box-sizing:border-box}body{margin:0;font-family:'Hiragino Kaku Gothic ProN','Meiryo',sans-serif;background:#f8fafc;color:#1e293b;line-height:1.85}header{background:linear-gradient(135deg,#0f172a,#1e3a5f);color:#fff;padding:48px 20px;text-align:center}header h1{font-size:28px;max-width:760px;margin:14px auto;line-height:1.45}.badge{background:var(--accent);color:#0f172a;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:800}.container{max-width:860px;margin:0 auto;padding:20px}.card{background:#fff;border-radius:16px;padding:26px;margin:20px 0;box-shadow:0 6px 18px rgba(0,0,0,.07)}h2{font-size:21px;border-left:4px solid var(--accent);padding-left:10px}h3{font-size:17px}.product{display:flex;gap:22px;align-items:center;flex-wrap:wrap}.img{width:190px;height:150px;border-radius:12px;background:linear-gradient(135deg,#1e3a5f,#06b6d4);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;text-align:center;padding:12px;font-size:13px}.price{font-size:26px;font-weight:800}.cta{display:inline-block;background:linear-gradient(135deg,#06b6d4,#3b82f6);color:#fff;text-decoration:none;font-weight:800;padding:13px 24px;border-radius:10px;margin-top:10px}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border-bottom:1px solid #e2e8f0;padding:10px;text-align:left}th{background:#f1f5f9}ul{padding-left:22px}.note{background:#f8fafc;border-radius:10px;padding:12px;font-size:13px;color:#64748b}.faq details{border-bottom:1px solid #e2e8f0;padding:10px 0}.faq summary{font-weight:700;cursor:pointer}footer{text-align:center;color:#64748b;font-size:12px;padding:30px}@media(max-width:640px){header h1{font-size:22px}.card{padding:20px}}</style>$ui_css</head><body>
 <header><span class="badge">$angle ｜ $category</span><h1>$title</h1><small>$date ｜ キーワード: $keyword ｜ 想定読者: $target</small></header>
 <div class="container">
 <div class="card"><b>🤖 AI編集部の企画メモ:</b> $reason。今回は「$angle」の切り口で、購入前に知りたい仕様・使い方・注意点を1ページにまとめました。</div>
 <div class="card product"><div class="img">$product<br><small>公式画像はPA-API連携で挿入</small></div><div><h2>$product</h2><p class="price">$price<small> 税込目安</small></p><a class="cta" href="$url" target="_blank" rel="nofollow sponsored">Amazonで最新価格と在庫を見る →</a></div></div>
-<div class="card"><h2>結論：どんな人に向いている？</h2><p>$product は、特に <b>$target</b> に検討してほしいアイテムです。導入メリットは「$pros0」こと。一方で、$cons0 という点は購入前に確認しておきたいところです。</p><p>価格だけで決めるよりも、自分の車・使う頻度・設置場所に合うかを見ると失敗しにくくなります。以下では、仕様と使用シーンを具体的に整理します。</p></div>
-<div class="card"><h2>主要スペックと確認ポイント</h2><table>$specrows</table><p class="note">$faq_note</p></div>
-<div class="card"><h2>レビュー傾向をAIが要約（オリジナル文章）</h2><p class="note">※他サイトの口コミ本文は転載していません。一般的な使用シーンと仕様から、評価されやすい点・注意点を編集部が整理しています。</p><h3>評価されやすいポイント</h3><ul>$proslist</ul><h3>購入前に注意したいポイント</h3><ul>$conslist</ul></div>
-<div class="card"><h2>実際の使用シーン</h2>$usecasehtml</div>
-<div class="card"><h2>失敗しない選び方：5つのチェック</h2><ol><li><b>適合確認:</b> 自分の車・設置場所・サイズに合うかを最初に確認する。</li><li><b>使う頻度:</b> 毎日使うか、季節・緊急時だけかで性能と価格のバランスを決める。</li><li><b>設置・保管:</b> 配線、固定方法、使わない時の収納場所をイメージする。</li><li><b>ランニングコスト:</b> 電池、フィルター、消耗品、電気代など購入後の費用も見る。</li><li><b>最新情報:</b> 価格と仕様は変わるため、購入直前に販売ページで再確認する。</li></ol></div>
-<div class="card"><h2>価格帯別の考え方</h2><table><tr><th>タイプ</th><th>向いている人</th><th>選び方</th></tr><tr><td>エントリー</td><td>まず試したい</td><td>基本機能と適合を優先</td></tr><tr><td>スタンダード</td><td>日常的に使いたい</td><td>耐久性と使いやすさを追加</td></tr><tr><td>プレミアム</td><td>頻度が高い・こだわりたい</td><td>高出力・高機能・保証を比較</td></tr></table></div>
-<div class="card faq"><h2>よくある質問</h2><details><summary>購入前に最初に確認することは？</summary><p>$faq_note</p></details><details><summary>高いモデルを選ぶべき？</summary><p>使用頻度が高い、安全に関わる、毎日の時間を短縮できる場合は上位モデルの価値が出やすいです。年数回だけなら基本機能を優先しても構いません。</p></details><details><summary>口コミの評価はどう読めばいい？</summary><p>星の数だけでなく、自分と同じ車種・用途で書かれているかを見るのがおすすめです。低評価の理由が自分の用途に関係ない場合もあります。</p></details><details><summary>設置や使い方が不安な場合は？</summary><p>配線・固定が必要な商品は、説明書の有無や取り付け動画、サポート体制を確認すると安心です。</p></details><details><summary>価格はいつ変わる？</summary><p>セールや在庫状況で変動します。表示価格は目安なので、購入前に最新価格を確認してください。</p></details></div>
-<div class="card"><h2>まとめ</h2><p>$product を検討するなら、まずは適合と使用シーンを確認し、次に価格と保証を比較する順番がおすすめです。$target にとって、費用対効果の高い選択肢になる可能性があります。</p><a class="cta" href="$url" target="_blank" rel="nofollow sponsored">Amazonで最安値と最新レビューをチェック →</a></div>
+$toc
+<div class="card"><h2 id="conclusion">結論：どんな人に向いている？</h2><p>$product は、特に <b>$target</b> に検討してほしいアイテムです。導入メリットは「$pros0」こと。一方で、$cons0 という点は購入前に確認しておきたいところです。</p><p>価格だけで決めるよりも、自分の車・使う頻度・設置場所に合うかを見ると失敗しにくくなります。以下では、仕様と使用シーンを具体的に整理します。</p></div>
+<div class="card"><h2 id="specs">主要スペックと確認ポイント</h2><table>$specrows</table><p class="note">$faq_note</p></div>
+<div class="card"><h2 id="reviews">レビュー傾向をAIが要約（オリジナル文章）</h2><p class="note">※他サイトの口コミ本文は転載していません。一般的な使用シーンと仕様から、評価されやすい点・注意点を編集部が整理しています。</p><h3>評価されやすいポイント</h3><ul>$proslist</ul><h3>購入前に注意したいポイント</h3><ul>$conslist</ul></div>
+<div class="card"><h2 id="scenes">実際の使用シーン</h2>$usecasehtml</div>
+<div class="card"><h2 id="selection">失敗しない選び方：5つのチェック</h2><ol><li><b>適合確認:</b> 自分の車・設置場所・サイズに合うかを最初に確認する。</li><li><b>使う頻度:</b> 毎日使うか、季節・緊急時だけかで性能と価格のバランスを決める。</li><li><b>設置・保管:</b> 配線、固定方法、使わない時の収納場所をイメージする。</li><li><b>ランニングコスト:</b> 電池、フィルター、消耗品、電気代など購入後の費用も見る。</li><li><b>最新情報:</b> 価格と仕様は変わるため、購入直前に販売ページで再確認する。</li></ol></div>
+$extrasections
+<div class="card"><h2 id="price">価格帯別の考え方</h2><table><tr><th>タイプ</th><th>向いている人</th><th>選び方</th></tr><tr><td>エントリー</td><td>まず試したい</td><td>基本機能と適合を優先</td></tr><tr><td>スタンダード</td><td>日常的に使いたい</td><td>耐久性と使いやすさを追加</td></tr><tr><td>プレミアム</td><td>頻度が高い・こだわりたい</td><td>高出力・高機能・保証を比較</td></tr></table></div>
+<div class="card faq"><h2 id="faq">よくある質問</h2><details><summary>購入前に最初に確認することは？</summary><p>$faq_note</p></details><details><summary>高いモデルを選ぶべき？</summary><p>使用頻度が高い、安全に関わる、毎日の時間を短縮できる場合は上位モデルの価値が出やすいです。年数回だけなら基本機能を優先しても構いません。</p></details><details><summary>口コミの評価はどう読めばいい？</summary><p>星の数だけでなく、自分と同じ車種・用途で書かれているかを見るのがおすすめです。低評価の理由が自分の用途に関係ない場合もあります。</p></details><details><summary>設置や使い方が不安な場合は？</summary><p>配線・固定が必要な商品は、説明書の有無や取り付け動画、サポート体制を確認すると安心です。</p></details><details><summary>価格はいつ変わる？</summary><p>セールや在庫状況で変動します。表示価格は目安なので、購入前に最新価格を確認してください。</p></details></div>
+<div class="card"><h2 id="summary">まとめ</h2><p>$product を検討するなら、まずは適合と使用シーンを確認し、次に価格と保証を比較する順番がおすすめです。$target にとって、費用対効果の高い選択肢になる可能性があります。</p><a class="cta" href="$url" target="_blank" rel="nofollow sponsored">Amazonで最安値と最新レビューをチェック →</a></div>
 <footer>※当サイトはアフィリエイト広告を利用しています。Amazonアソシエイトとして適格販売により収入を得ています。<br>AutoSite Factory 自動生成 $date / $slug</footer></div></body></html>""")
 
 def amazon_url(keyword):
     return f"https://www.amazon.co.jp/s?k={urllib.parse.quote(keyword)}&tag={TAG}"
 
-def render(p, angle, date):
+DEFAULT_UI = {"theme":"light", "accent":"#06b6d4", "layout":"cards", "font_size":"normal", "cta":"normal", "show_toc":False}
+
+def ui_settings(request, candidate=None):
+    """自由記述のUI要望を、許可済みのデザイン設定だけに変換する。"""
+    settings = DEFAULT_UI.copy()
+    text = request.lower()
+    if any(k in text for k in ["ダーク", "暗い", "dark"]): settings["theme"] = "dark"
+    if any(k in text for k in ["ライト", "明るい", "light"]): settings["theme"] = "light"
+    colors = {"オレンジ":"#f97316", "橙":"#f97316", "赤":"#ef4444", "レッド":"#ef4444", "青":"#3b82f6", "ブルー":"#3b82f6", "緑":"#22c55e", "グリーン":"#22c55e", "紫":"#8b5cf6", "ピンク":"#ec4899", "黄":"#eab308", "シアン":"#06b6d4"}
+    for keyword, color in colors.items():
+        if keyword.lower() in text: settings["accent"] = color
+    match = re.search(r"#[0-9a-fA-F]{6}", request)
+    if match: settings["accent"] = match.group(0).lower()
+    if "シンプル" in request: settings["layout"] = "simple"
+    if "カード" in request: settings["layout"] = "cards"
+    if "コンパクト" in request: settings["layout"] = "compact"
+    if any(k in request for k in ["文字小さ", "文字を小さ", "フォント小さ"]): settings["font_size"] = "small"
+    if any(k in request for k in ["文字大き", "文字を大き", "大きい文字", "フォント大き", "文字は大きめ"]): settings["font_size"] = "large"
+    if ("ボタン" in request or "cta" in text) and any(k in request for k in ["目立", "大き", "強調"]): settings["cta"] = "large"
+    if "目次" in request:
+        settings["show_toc"] = not any(k in request for k in ["目次なし", "目次不要", "目次は不要", "目次を消", "目次を削除", "目次を非表示"])
+    if isinstance(candidate, dict):
+        allowed = {"theme":{"light","dark"}, "layout":{"cards","simple","compact"}, "font_size":{"small","normal","large"}, "cta":{"normal","large"}}
+        for key, values in allowed.items():
+            value = candidate.get(key)
+            if isinstance(value, str) and value in values: settings[key] = value
+        accent = candidate.get("accent")
+        if isinstance(accent, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", accent): settings["accent"] = accent.lower()
+        if isinstance(candidate.get("show_toc"), bool): settings["show_toc"] = candidate["show_toc"]
+    return settings
+
+def build_ui_assets(settings, enabled):
+    """手動指定時だけCSSと目次を付与。定期生成では両方とも空。"""
+    if not enabled: return "", ""
+    accent = settings["accent"]
+    r, g, b = (int(accent[i:i+2], 16) for i in (1, 3, 5))
+    button_text = "#0f172a" if (0.299*r + 0.587*g + 0.114*b) > 150 else "#ffffff"
+    rules = [f":root{{--accent:{accent}}}.cta{{background:var(--accent);color:{button_text}}}.badge{{color:{button_text}}}"]
+    if settings["theme"] == "dark":
+        rules.append("body{background:#0f172a;color:#e2e8f0}.card{background:#1e293b;box-shadow:0 6px 18px rgba(0,0,0,.3)}.note{background:#0f172a;color:#cbd5e1}th{background:#334155}th,td,.faq details{border-bottom-color:#475569}footer{color:#94a3b8}")
+    if settings["layout"] == "simple": rules.append(".card{border-radius:6px;box-shadow:none;border:1px solid rgba(148,163,184,.45)}")
+    if settings["layout"] == "compact": rules.append(".card{padding:16px;margin:12px 0}")
+    if settings["font_size"] == "large": rules.append("body{font-size:18px}")
+    if settings["font_size"] == "small": rules.append("body{font-size:15px}")
+    if settings["cta"] == "large": rules.append(".cta{font-size:18px;padding:17px 28px;box-shadow:0 5px 14px rgba(0,0,0,.22)}")
+    toc = ""
+    if settings["show_toc"]:
+        toc = '<div class="card toc"><h2 id="toc">目次</h2><ol><li><a href="#conclusion">結論</a></li><li><a href="#specs">主要スペック</a></li><li><a href="#reviews">レビュー傾向</a></li><li><a href="#scenes">使用シーン</a></li><li><a href="#selection">選び方</a></li><li><a href="#price">価格帯</a></li><li><a href="#faq">よくある質問</a></li><li><a href="#summary">まとめ</a></li></ol></div>'
+    return "<style>" + "".join(rules) + "</style>", toc
+
+def render_extra_sections(p):
+    """文章量指定の追加本文を、HTMLエスケープして安全に挿入する。"""
+    sections = p.get("extra_sections", [])
+    if not isinstance(sections, list): return ""
+    out = []
+    for i, section in enumerate(sections[:8], 1):
+        if not isinstance(section, dict): continue
+        heading = html_lib.escape(str(section.get("heading", ""))[:200]).strip()
+        body = html_lib.escape(str(section.get("body", ""))[:12000]).strip()
+        if heading and body:
+            out.append(f'<div class="card"><h2 id="extra-{i}">{heading}</h2><p>{body}</p></div>')
+    return "\n".join(out)
+
+def render(p, angle, date, ui_request=""):
     title = f"【{angle}】{p['product']}のおすすめポイントと注意点｜{p['keyword']}"
     usecasehtml = "".join(f"<h3>シーン{i}: {u}</h3><p>この場面では、{p['pros'][i % len(p['pros'])]}という利点が活きます。ただし{p['cons'][i % len(p['cons'])]}点も踏まえて、事前に使い方を確認しておくと安心です。</p>" for i, u in enumerate(p["usecases"], 1))
+    ui_css, toc = build_ui_assets(ui_settings(ui_request, p.get("ui")), bool(ui_request))
     return HTML.substitute(
+        ui_css=ui_css, toc=toc, extrasections=render_extra_sections(p),
         title=title, reason=p["reason"], angle=angle, category=p["category"], date=date,
         keyword=p["keyword"], target=p["target"], product=p["product"], price=p["price"],
         url=amazon_url(p["keyword"] + " " + p["product"]), slug=p["slug"] + "-" + angle,
@@ -80,20 +148,34 @@ def render(p, angle, date):
         analytics=head_snippets(),
     )
 
-def try_llm(date, custom_request=""):
-    """Geminiは公式generateContent、OpenAI等はchat/completionsを使用。手動テーマにも対応。"""
+def try_llm(date, custom_request="", ui_request="", length_request=""):
+    """Geminiは公式generateContent、OpenAI等はchat/completionsを使用。手動テーマ・UI・文章量に対応。"""
     key = os.environ.get("LLM_API_KEY", "").strip()
     if not key:
         return None
     base = os.environ.get("LLM_API_BASE", "https://api.openai.com/v1").strip()
     model = os.environ.get("LLM_API_MODEL", "gpt-4o-mini").strip()
     prompt = """ガジェット×車のアフィリエイト記事を1本企画してください。著作権のある口コミ転載は禁止。JSONのみで返答。
-{"product":"商品名","keyword":"検索キーワード","category":"分類","price":"価格目安","target":"想定読者","reason":"企画理由","specs":{"項目":"値"},"pros":["利点4つ"],"cons":["注意点3つ"],"usecases":["使用シーン3つ"],"faq_note":"選び方の注意"}
+{"product":"商品名","keyword":"検索キーワード","category":"分類","price":"価格目安","target":"想定読者","reason":"企画理由","specs":{"項目":"値"},"pros":["利点4つ"],"cons":["注意点3つ"],"usecases":["使用シーン3つ"],"faq_note":"選び方の注意","extra_sections":[],"ui":{}}
 季節は""" + date + "。重複しにくい具体的な商品ジャンルで。"
     if custom_request:
         prompt += (
             "\n\n今回は以下のユーザー要望を最優先し、指定された商品ジャンル・用途・季節に沿った記事を企画してください。"
             "要望と無関係な商品には替えないでください。\nユーザー要望: " + custom_request[:2000]
+        )
+    if ui_request:
+        prompt += (
+            "\n\n手動生成ページへのUI要望を解析し、JSONのuiに反映してください。"
+            "themeはlight/dark、layoutはcards/simple/compact、font_sizeはsmall/normal/large、"
+            "ctaはnormal/large、accentは#RRGGBB、show_tocはtrue/falseだけを使用。"
+            "要望されていない項目は既定値のままにし、CSSやJavaScriptは生成しないでください。\nUI要望: " + ui_request[:1000]
+        )
+    if length_request:
+        prompt += (
+            "\n\n文章量の目安: " + length_request[:100] +
+            "。長めの指定ではextra_sectionsに既存内容と重複しない解説を2〜6個追加し、"
+            "各要素を{\"heading\":\"見出し\",\"body\":\"具体的でオリジナルな本文\"}にしてください。"
+            "短めの指定ではextra_sectionsを空にし、各項目を簡潔にしてください。"
         )
     is_gemini = "generativelanguage.googleapis.com" in base or model.startswith("gemini")
     models = [model]
@@ -174,19 +256,23 @@ def productionize_site(files):
 def main():
     today = datetime.date.today().isoformat()
     custom_request = os.environ.get("CUSTOM_REQUEST", "").strip()[:2000]
-    p = try_llm(today, custom_request)
-    if custom_request and not p:
+    custom_ui_request = os.environ.get("CUSTOM_UI_REQUEST", "").strip()[:1000]
+    custom_length_request = os.environ.get("CUSTOM_LENGTH_REQUEST", "").strip()[:100]
+    p = try_llm(today, custom_request, custom_ui_request, custom_length_request)
+    if (custom_request or custom_length_request) and not p:
         raise RuntimeError("要望記事を生成できませんでした。LLM_API_KEYとGenerate one LPのログを確認してください。無関係なテンプレート記事は公開していません。")
     if p:
-        angle = "リクエスト企画" if custom_request else "AI企画"
+        angle = "リクエスト企画" if (custom_request or custom_ui_request or custom_length_request) else "AI企画"
     else:
         # A: 100通りを日替わりで巡回（約3か月は同じ組み合わせが出ない）
         day = datetime.date.today().toordinal()
         idx = day % (len(PRODUCTS) * len(ANGLES))
-        p = PRODUCTS[idx // len(ANGLES)]
+        p = dict(PRODUCTS[idx // len(ANGLES)])
         angle = ANGLES[idx % len(ANGLES)]
+        if custom_ui_request:
+            p["slug"] += "-custom-ui-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         print("Template generated:", p["product"], angle)
-    html = render(p, angle, today)
+    html = render(p, angle, today, custom_ui_request)
     filename = f"{today}_{p['slug']}-{ANGLES.index(angle) if angle in ANGLES else 'ai'}.html"
     with open(filename, "w", encoding="utf-8") as f: f.write(html)
     with open("index.html", "w", encoding="utf-8") as f: f.write(html)
