@@ -21,11 +21,13 @@ jobs:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_API_BASE: ${{ secrets.LLM_API_BASE }}
           LLM_API_MODEL: ${{ secrets.LLM_API_MODEL }}
-        run: python3 daily_lp.py
+        run: |
+          git pull --rebase origin main
+          python3 daily_lp.py
       - name: Commit & push
         run: |
           git config user.name "autosite-factory[bot]"
           git config user.email "bot@autosite.factory"
           git add *.html
           git diff --staged --quiet || git commit -m "chore: daily LP $(date +%F)"
-          git push
+          git push || { git pull --rebase origin main && git push; }
