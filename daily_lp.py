@@ -234,24 +234,157 @@ def head_snippets():
         out += f'<script>(function(c,l,a,r,i,t,y){{c[a]=c[a]||function(){{(c[a].q=c[a].q||[]).push(arguments)}};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y)}})(window,document,"clarity","script","{CLARITY_ID}");</script>'
     return out
 
-def productionize_site(files):
-    """既存HTMLにも計測を追加し、SEO用sitemap/robots/404を生成"""
+def is_article_filename(name):
+    return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}_.+\.html", name))
+
+def page_url(name):
+    return SITE_URL + "/" if name == "index.html" else SITE_URL + "/" + urllib.parse.quote(name)
+
+SITE_NAV = '<nav class="site-nav" aria-label="サイトメニュー"><a class="site-brand" href="/">AutoSite Factory</a><div class="site-links"><a href="/list.html">記事一覧</a><a href="/about.html">サイトについて</a><a href="/editorial.html">編集方針</a><a href="/contact.html">お問い合わせ</a></div></nav>'
+SITE_FOOTER_NAV = '<nav class="site-footer-nav" aria-label="フッターメニュー"><a href="/about.html">運営者情報</a><a href="/privacy.html">プライバシーポリシー</a><a href="/editorial.html">編集方針</a><a href="/contact.html">お問い合わせ</a></nav>'
+COMMON_STYLE = """<style id="site-common-style">
+.site-nav{background:#0f172a;padding:14px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.site-brand{color:#fff!important;font-weight:800;text-decoration:none}.site-links{display:flex;gap:16px;flex-wrap:wrap}.site-links a{color:#e2e8f0;text-decoration:none;font-size:14px}.site-links a:hover{text-decoration:underline}.site-footer-nav{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;margin-bottom:12px}.site-footer-nav a{color:var(--accent,#06b6d4);text-decoration:none}.container{max-width:860px;margin:0 auto;padding:20px}.related-posts{margin:24px 0;padding:20px 24px;background:rgba(100,116,139,.1);border-radius:14px}.related-posts h2{font-size:20px}.related-posts li{margin:10px 0}.related-posts a{text-decoration:none}.related-posts a:hover{text-decoration:underline}.list-card{background:#fff;border-radius:14px;padding:20px;margin:14px 0;box-shadow:0 4px 14px rgba(0,0,0,.06)}.list-card h2{font-size:19px;border:0;padding:0;margin:6px 0}.list-card a{color:#1e293b;text-decoration:none}.list-card p{color:#64748b;font-size:14px;margin:8px 0}.category-label{color:#0891b2;font-size:12px;font-weight:800}.prose{background:#fff;border-radius:16px;padding:28px;margin-top:24px;margin-bottom:24px;box-shadow:0 5px 18px rgba(0,0,0,.06)}.prose h2{font-size:21px;margin-top:28px}.prose li{margin:8px 0}.contact-button{display:inline-block;background:#0891b2;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:700}@media(max-width:640px){.site-nav{align-items:flex-start}.site-links{gap:10px}.site-links a{font-size:12px}.prose{padding:20px}}
+</style>"""
+PAGE_BASE_STYLE = "<style>body{margin:0;background:#f8fafc;color:#1e293b;font-family:'Hiragino Kaku Gothic ProN','Meiryo',sans-serif;line-height:1.85}footer{text-align:center;color:#64748b;font-size:12px;padding:26px}h1{line-height:1.5}</style>"
+
+STATIC_PAGES = {
+    "about.html": {
+        "title":"このサイトについて・運営者情報",
+        "description":"AutoSite Factoryの目的、運営方針、広告掲載についての案内です。",
+        "body":"""<h1>このサイトについて</h1><p>AutoSite Factoryは、ガジェットと車用品を中心に、購入前に知りたい仕様・使用シーン・注意点を分かりやすく整理するサイトです。</p><h2>運営者情報</h2><p>運営：AutoSite Factory編集部</p><p>お問い合わせは<a href="/contact.html">お問い合わせページ</a>から受け付けています。</p><h2>記事の制作について</h2><p>企画と本文作成にはAIを使用し、テンプレートと生成された情報を組み合わせて公開しています。全商品を運営者が購入・検証しているわけではなく、実際に使用していない商品を「自分で使った」と紹介することはありません。</p><h2>広告について</h2><p>当サイトはアフィリエイト広告を利用しています。Amazonアソシエイトとして、適格販売により収入を得ています。リンクの遷移先で価格・仕様・在庫を確認してください。</p>"""
+    },
+    "privacy.html": {
+        "title":"プライバシーポリシー",
+        "description":"アクセス解析、広告リンク、問い合わせ情報の取り扱いについての方針です。",
+        "body":"""<h1>プライバシーポリシー</h1><h2>アクセス解析</h2><p>当サイトはVercel Web Analyticsを利用し、訪問者数・ページビュー・参照元などを確認します。サイト改善のために使用し、個人を特定する目的では使用しません。</p><h2>広告・アフィリエイトリンク</h2><p>Amazonなどの外部サービスへのリンクを設置しています。遷移先での情報の取り扱いは、各サービスのプライバシーポリシーをご確認ください。</p><h2>お問い合わせ</h2><p>お問い合わせはGitHub Issuesで受け付けます。投稿内容は公開されるため、個人情報・パスワード・決済情報などは記載しないでください。</p><h2>ポリシーの更新</h2><p>利用サービスや広告配信の変更に応じて、このページを更新します。新しい広告配信サービスを追加する場合は、その内容を追記します。</p>"""
+    },
+    "editorial.html": {
+        "title":"編集方針・レビューの考え方",
+        "description":"AIを使った記事制作、口コミの扱い、商品情報の確認に関する編集方針です。",
+        "body":"""<h1>編集方針</h1><h2>読者に伝えること</h2><p>商品の利点だけでなく、適合条件・設置場所・ランニングコスト・注意点も紹介し、購入前の判断材料を整理します。</p><h2>オリジナル文章と口コミ</h2><p>他サイトのレビュー本文を無断転載しません。実際の口コミを収録していない記事では、仕様や使用シーンから分かる傾向として説明します。</p><h2>商品情報の正確性</h2><p>価格・仕様・対応機種は変更される場合があります。AI生成情報には誤りが含まれる可能性があるため、購入前に販売ページやメーカー情報を確認してください。誤りを見つけた場合はお問い合わせください。</p><h2>広告との関係</h2><p>広告収入を得る場合がありますが、商品の適合性や注意点を意図的に隠さない編集を心がけます。</p>"""
+    },
+    "contact.html": {
+        "title":"お問い合わせ",
+        "description":"記事の修正依頼やサイトへのお問い合わせ方法です。",
+        "body":"""<h1>お問い合わせ</h1><p>記事内容の誤り、リンク切れ、サイトの改善要望などはGitHub Issuesで受け付けています。</p><p><a class="contact-button" href="https://github.com/nsrk112316-arch/autosite-factory/issues/new" target="_blank" rel="noopener">GitHubでお問い合わせを作成</a></p><h2>ご注意</h2><ul><li>GitHubアカウントが必要です。</li><li>投稿内容は公開されます。</li><li>氏名・住所・メールアドレス・パスワードなどの個人情報は書かないでください。</li></ul><p>商品の最終的な仕様・価格・返品条件については、販売元にもご確認ください。</p>"""
+    }
+}
+
+def create_static_pages():
+    for name, page in STATIC_PAGES.items():
+        title = html_lib.escape(page["title"])
+        description = html_lib.escape(page["description"], quote=True)
+        canonical = page_url(name)
+        content = (f'<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                   f'<title>{title}</title><meta name="description" content="{description}">'
+                   f'<meta property="og:title" content="{title}"><meta property="og:description" content="{description}"><meta property="og:type" content="website">'
+                   f'<meta property="og:url" content="{canonical}"><link rel="canonical" href="{canonical}">'
+                   + head_snippets() + COMMON_STYLE + PAGE_BASE_STYLE + '</head><body>' + SITE_NAV
+                   + f'<main class="container"><article class="prose">{page["body"]}</article></main>'
+                   + f'<footer>{SITE_FOOTER_NAV}<p>© {datetime.date.today().year} AutoSite Factory</p></footer></body></html>')
+        with open(name, "w", encoding="utf-8") as f: f.write(content)
+
+def article_metadata(name):
+    with open(name, encoding="utf-8") as f: content = f.read()
+    def extract(pattern):
+        match = re.search(pattern, content, re.S)
+        return html_lib.unescape(match.group(1)).strip() if match else ""
+    title = extract(r"<title>(.*?)</title>") or name
+    description = extract(r'<meta name="description" content="(.*?)">')
+    badge = extract(r'<span class="badge">(.*?)</span>')
+    category = badge.split("｜")[-1].strip() if badge else "その他"
+    return {"name":name, "title":title, "description":description, "category":category, "date":name[:10]}
+
+def related_posts_html(current_name, metas):
+    current = next((x for x in metas if x["name"] == current_name), None)
+    candidates = [x for x in metas if x["name"] != current_name]
+    if current:
+        candidates = sorted(candidates, key=lambda x: x["category"] != current["category"])
+    items = []
+    for item in candidates[:3]:
+        items.append(f'<li><a href="./{urllib.parse.quote(item["name"])}">{html_lib.escape(item["title"])}</a><br><small>{html_lib.escape(item["category"])} ｜ {item["date"]}</small></li>')
+    return '<section class="related-posts"><h2>関連記事</h2><ul>' + "".join(items) + '</ul></section>' if items else ""
+
+def build_list_page(files):
+    metas = [article_metadata(name) for name in files]
+    groups = {}
+    for item in metas: groups.setdefault(item["category"], []).append(item)
+    sections = []
+    for i, (category, items) in enumerate(groups.items(), 1):
+        cards = []
+        for item in items:
+            cards.append(f'<article class="list-card"><span class="category-label">{html_lib.escape(item["category"])} ｜ {item["date"]}</span><h2><a href="./{urllib.parse.quote(item["name"])}">{html_lib.escape(item["title"])}</a></h2><p>{html_lib.escape(item["description"])}</p></article>')
+        sections.append(f'<section id="category-{i}"><h2>{html_lib.escape(category)}</h2>' + "".join(cards) + '</section>')
+    canonical = page_url("list.html")
+    content = ('<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+               '<title>ガジェット＆車用品の記事一覧｜AutoSite Factory</title><meta name="description" content="ガジェットと車用品の比較・選び方・使用シーンをカテゴリ別に掲載しています。">'
+               f'<meta property="og:url" content="{canonical}"><link rel="canonical" href="{canonical}">'
+               + head_snippets() + COMMON_STYLE + PAGE_BASE_STYLE + '</head><body>' + SITE_NAV
+               + f'<main class="container"><h1>記事一覧</h1><p>ガジェット＆車用品の記事をカテゴリ別に掲載。現在 {len(files)} 件。</p><p><a href="/">最新記事を読む →</a></p>' + "".join(sections) + '</main>'
+               + f'<footer>{SITE_FOOTER_NAV}<p>毎日09:00 JST頃に自動更新</p></footer></body></html>')
+    with open("list.html", "w", encoding="utf-8") as f: f.write(content)
+
+def productionize_site(files, latest_filename=None):
+    """全ページに共通導線・計測・正規URLを付与し、SEOファイルを更新。"""
     snippets = head_snippets()
-    for name in files + ["index.html", "list.html"]:
-        if not os.path.exists(name):
-            continue
+    metas = [article_metadata(name) for name in files]
+    today = datetime.date.today().isoformat()
+    for name in files + ["index.html", "list.html"] + list(STATIC_PAGES):
+        if not os.path.exists(name): continue
         with open(name, encoding="utf-8") as f: h = f.read()
+        original = h
+        canonical_name = latest_filename if name == "index.html" and latest_filename else name
+        canonical = page_url(canonical_name)
+        canonical_tag = f'<link rel="canonical" href="{canonical}">'
+        og_url_tag = f'<meta property="og:url" content="{canonical}">'
+        if 'rel="canonical"' in h:
+            h = re.sub(r'<link rel="canonical"[^>]*>', canonical_tag, h, count=1)
+        elif "</head>" in h:
+            h = h.replace("</head>", canonical_tag + "\n</head>", 1)
+        if 'property="og:url"' in h:
+            h = re.sub(r'<meta property="og:url"[^>]*>', og_url_tag, h, count=1)
+        elif "</head>" in h:
+            h = h.replace("</head>", og_url_tag + "\n</head>", 1)
         if "_vercel/insights/script.js" not in h and "</head>" in h:
             h = h.replace("</head>", snippets + "\n</head>", 1)
+        if 'id="site-common-style"' not in h and "</head>" in h:
+            h = h.replace("</head>", COMMON_STYLE + "\n</head>", 1)
+        if 'class="site-nav"' not in h:
+            h = re.sub(r"<body[^>]*>", lambda match: match.group(0) + SITE_NAV, h, count=1)
+        if 'class="site-footer-nav"' not in h:
+            if "</footer>" in h: h = h.replace("</footer>", SITE_FOOTER_NAV + "</footer>", 1)
+            elif "</body>" in h: h = h.replace("</body>", SITE_FOOTER_NAV + "</body>", 1)
+        if name in files or name == "index.html":
+            current_name = latest_filename if name == "index.html" and latest_filename else name
+            related = related_posts_html(current_name, metas)
+            if 'class="related-posts"' in h:
+                h = re.sub(r'<section class="related-posts">.*?</section>', related, h, count=1, flags=re.S)
+            elif related and "<footer>" in h:
+                h = h.replace("<footer>", related + "<footer>", 1)
+        if h != original:
             with open(name, "w", encoding="utf-8") as f: f.write(h)
-    urls = [SITE_URL + "/", SITE_URL + "/list.html"] + [SITE_URL + "/" + urllib.parse.quote(x) for x in files]
-    items = "\n".join(f"<url><loc>{u}</loc><lastmod>{datetime.date.today().isoformat()}</lastmod></url>" for u in urls)
+    sitemap_names = ["list.html"] + list(STATIC_PAGES) + files
+    entries = []
+    for name in sitemap_names:
+        lastmod = name[:10] if is_article_filename(name) else today
+        entries.append(f"<url><loc>{page_url(name)}</loc><lastmod>{lastmod}</lastmod></url>")
     with open("sitemap.xml", "w", encoding="utf-8") as f:
-        f.write('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + items + "</urlset>")
+        f.write('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + "\n".join(entries) + "</urlset>")
     with open("robots.txt", "w", encoding="utf-8") as f:
         f.write("User-agent: *\nAllow: /\nSitemap: " + SITE_URL + "/sitemap.xml\n")
     with open("404.html", "w", encoding="utf-8") as f:
-        f.write("<!DOCTYPE html><html lang='ja'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><title>ページが見つかりません</title></head><body style='font-family:sans-serif;text-align:center;padding:60px'><h1>404</h1><p>ページが見つかりませんでした。</p><a href='/'>最新記事へ</a> | <a href='/list.html'>記事一覧へ</a></body></html>")
+        f.write("<!DOCTYPE html><html lang='ja'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width'><meta name='robots' content='noindex'><title>ページが見つかりません</title></head><body style='font-family:sans-serif;text-align:center;padding:60px'><h1>404</h1><p>ページが見つかりませんでした。</p><a href='/'>最新記事へ</a> | <a href='/list.html'>記事一覧へ</a> | <a href='/contact.html'>リンク切れを報告</a></body></html>")
+
+def unique_article_filename(date, slug, angle):
+    """同じ秒に複数回生成しても、既存の記事を上書きしないファイル名を返す。"""
+    suffix = ANGLES.index(angle) if angle in ANGLES else "ai"
+    base = f"{date}_{slug}-{suffix}"
+    filename = base + ".html"
+    number = 2
+    while os.path.exists(filename):
+        filename = f"{base}-{number}.html"
+        number += 1
+    return filename
 
 def main():
     today = datetime.date.today().isoformat()
@@ -273,15 +406,14 @@ def main():
             p["slug"] += "-custom-ui-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         print("Template generated:", p["product"], angle)
     html = render(p, angle, today, custom_ui_request)
-    filename = f"{today}_{p['slug']}-{ANGLES.index(angle) if angle in ANGLES else 'ai'}.html"
+    filename = unique_article_filename(today, p["slug"], angle)
     with open(filename, "w", encoding="utf-8") as f: f.write(html)
     with open("index.html", "w", encoding="utf-8") as f: f.write(html)
-    # Google Search Consoleの所有権確認ファイルは記事一覧・sitemapに含めない
-    files = sorted(x for x in os.listdir(".") if x.endswith(".html") and x not in ("index.html","list.html","404.html") and not re.fullmatch(r"google[0-9a-f]+\.html", x))
-    links = "\n".join(f'<li><a href="./{x}">{x}</a></li>' for x in files)
-    with open("list.html", "w", encoding="utf-8") as f:
-        f.write(f"<!DOCTYPE html><html lang='ja'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>LP一覧</title><style>body{{font-family:sans-serif;max-width:760px;margin:40px auto;padding:20px}}a{{color:#06b6d4}}li{{margin:8px 0}}</style></head><body><h1>🏭 AutoSite Factory - LP一覧</h1><p>毎日09:00 JSTに自動追加。LLM_API_KEY設定時はAI新規企画。</p><p><a href='./index.html'>最新LP</a></p><ul>{links}</ul></body></html>")
-    productionize_site(files)
+    # 日付付き記事だけを一覧化。確認ファイル・固定ページは記事として扱わない
+    create_static_pages()
+    files = sorted((x for x in os.listdir(".") if is_article_filename(x)), reverse=True)
+    build_list_page(files)
+    productionize_site(files, filename)
     print("Generated:", filename)
 
 if __name__ == "__main__":
