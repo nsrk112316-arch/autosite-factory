@@ -97,8 +97,9 @@ def try_llm(date, custom_request=""):
     is_gemini = "generativelanguage.googleapis.com" in base or model.startswith("gemini")
     models = [model]
     if is_gemini:
-        # 古いモデル指定でも新しいFlashを自動で試す
-        models += [m for m in ["gemini-2.5-flash", "gemini-flash-latest"] if m != model]
+        # 終了した旧モデルがSecretsに残っていても、現在のFlashへ自動で切り替える
+        models = [model] if model.startswith("gemini") else []
+        models += [m for m in ["gemini-3.8-flash", "gemini-flash-latest"] if m not in models]
     last_error = ""
     for current_model in models:
         try:
@@ -110,7 +111,7 @@ def try_llm(date, custom_request=""):
                 url = base.rstrip("/") + "/chat/completions"
                 payload = json.dumps({"model":current_model,"messages":[{"role":"user","content":prompt}],"temperature":0.8}).encode()
                 req = urllib.request.Request(url, data=payload, headers={"Content-Type":"application/json","Authorization":"Bearer "+key})
-            with urllib.request.urlopen(req, timeout=60) as res:
+            with urllib.request.urlopen(req, timeout=120) as res:
                 data = json.loads(res.read().decode())
             if is_gemini:
                 text = data["candidates"][0]["content"]["parts"][0]["text"]
