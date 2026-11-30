@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '0 0 * * *'
   workflow_dispatch:
+    inputs:
+      request:
+        description: '書いてほしい内容（例：冬の車中泊向け防寒ガジェット。空欄なら通常生成）'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -24,6 +29,7 @@ jobs:
           SITE_URL: ${{ vars.SITE_URL }}
           GA4_ID: ${{ vars.GA4_ID }}
           CLARITY_ID: ${{ vars.CLARITY_ID }}
+          CUSTOM_REQUEST: ${{ inputs.request }}
         run: |
           git pull --rebase origin main
           python3 daily_lp.py
